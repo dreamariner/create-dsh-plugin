@@ -260,11 +260,11 @@ describe('cleanupRearrangedLayout：workspace → single', () => {
       expect(existsSync(join(dir, 'packages', 'dsh-demo'))).toBe(false)
       expect(existsSync(join(dir, 'pnpm-workspace.yaml'))).toBe(false)
       expect(existsSync(join(dir, 'packages', 'protocol'))).toBe(false)
-      // full 布局的根孤儿配置清干净（新形态 host 保留 dev-hmr）
+      // full 布局的根孤儿配置清干净；工具面副本（含 dev-hmr）随包化一并移除
       expect(existsSync(join(dir, 'tsconfig.host.json'))).toBe(false)
       expect(existsSync(join(dir, 'scripts', 'ensure-protocol.mjs'))).toBe(false)
       expect(existsSync(join(dir, 'scripts', 'sync-pack-docs.mjs'))).toBe(false)
-      expect(existsSync(join(dir, 'scripts', 'dev-hmr.mjs'))).toBe(true)
+      expect(existsSync(join(dir, 'scripts', 'dev-hmr.mjs'))).toBe(false)
       // .gitmodules 只登记了 protocol → 一并清掉
       expect(existsSync(join(dir, '.gitmodules'))).toBe(false)
       expect(r.removed).toContain('tsconfig.host.json')
@@ -410,6 +410,26 @@ describe('未改动的模板文件：不搬运，新形态模板原位生效', (
       expect(existsSync(join(dir, 'src', 'remote.ts'))).toBe(false)
       // index.ts 还接着 Remote：构建会红，告警把话说破
       expect(r.warnings.join('\n')).toContain('Remote 接线')
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  it('0.6.0 包化：存量仓的旧 scripts/dsh-ctl.mjs 副本重排时删除并告警（含同布局）', () => {
+    const dir = tmp('rearrange-legacy-ctl-')
+    try {
+      seedSingleRepo(dir)
+      mkdirSync(join(dir, 'scripts', 'lib'), { recursive: true })
+      for (const rel of ['scripts/dsh-ctl.mjs', 'scripts/profile-add.mjs', 'scripts/dev-hmr.mjs', 'scripts/lib/manifest-deps.mjs', 'scripts/sync-pack-docs.mjs']) {
+        writeFileSync(join(dir, rel), '// 0.5.0 模板副本\n')
+      }
+      // 同布局重排（from === to）：早期返回前也要清遗留副本
+      const r = cleanupRearrangedLayout(dir, input({ newType: 'host' }, 'single'), 'single', 'single')
+      expect(r.ran).toBe(false)
+      for (const rel of ['scripts/dsh-ctl.mjs', 'scripts/profile-add.mjs', 'scripts/dev-hmr.mjs', 'scripts/lib/manifest-deps.mjs', 'scripts/sync-pack-docs.mjs']) {
+        expect(existsSync(join(dir, rel))).toBe(false)
+        expect(r.removed).toContain(rel)
+      }
+      expect(existsSync(join(dir, 'scripts', 'lib')), 'scripts/lib 空目录一并删').toBe(false)
+      expect(r.warnings.join('\n')).toContain('@dreamariner/dsh-ctl')
     } finally { rmSync(dir, { recursive: true, force: true }) }
   })
 })

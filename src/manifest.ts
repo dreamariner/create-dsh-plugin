@@ -12,6 +12,13 @@ import type { PluginType } from './types.ts'
 /** DSH 版本锚：与官方打包版 0.2.2-rc.5 对齐（升级时改这里 + tsconfig/模板注释里的版本）。 */
 export const DSH_VERSION = '0.2.2-rc.5'
 
+/** DSH 实例管理标准面（@dreamariner/dsh-ctl）的版本锚：生成仓 devDependency 钉
+ *  `^该版本`。0.6.0 起 dsh-ctl 包化为本仓 packages/dsh-ctl 成员，不再发模板副本。
+ *  **锁步版本**：ctl 与脚手架永远同号（内容耦合高，分开编号只制造漂移认知），发布 =
+ *  三处一起改：根 package.json、这里、packages/dsh-ctl/package.json
+ *  （tests/render.spec.ts 有三者一致的机械校验）。 */
+export const DSH_CTL_VERSION = '0.6.0'
+
 /** schemastery（配置校验）的宿主共享版本：peer 范围 + dev 精确钉（不变式 I1）。
  *  数值 = DSH 0.2.2-rc.5 的 vendor 实况（deepseek-harness/vendor/schemastery 3.19.0），
  *  与同代外部插件仓的实钉一致。 */
@@ -83,17 +90,20 @@ function buildRootManifest(input: ManifestInput): Record<string, unknown> {
     scripts: {
       // -r = 递归全部 workspace 成员：add 新插件后无需改根壳
       build: 'pnpm -r build',
-      dev: 'pnpm -r --parallel dev',
+      // dev 编排走标准件：per 包 watch lanes（组合 tsdown + 独立 types 工程）+
+      // 删除检测与陈旧产物清理（clean: false 纪律下的必要兜底）
+      dev: 'dsh-ctl dev',
       // 一条命令装进 DSH profile：装包 + 登记 bundles + 自检（desktop profile 无官方 reconcile）
-      'profile:add': 'node scripts/profile-add.mjs',
-      // DSH 实例管理（启动 / 重启 / 停止 / 状态 / 装载探针；机制借自早期插件仓的实测经验）
-      'dsh:start': 'node scripts/dsh-ctl.mjs start',
-      'dsh:restart': 'node scripts/dsh-ctl.mjs restart',
-      'dsh:stop': 'node scripts/dsh-ctl.mjs stop',
-      'dsh:status': 'node scripts/dsh-ctl.mjs status',
-      'dsh:probe': 'node scripts/dsh-ctl.mjs probe',
-      // 项目级 hmr（scripts/dev-hmr.mjs 一份）：注册全部插件包 lib/，一仓一 hmr
-      ...(type === 'host' || type === 'full' ? { 'dev:hmr': 'node scripts/dev-hmr.mjs' } : {}),
+      'profile:add': 'dsh-ctl profile-add',
+      // DSH 实例管理（@dreamariner/dsh-ctl 的 bin，pnpm 自动链；探针目标 / 仓库根由该包
+      // 运行时发现，仓库侧不再持有副本）
+      'dsh:start': 'dsh-ctl start',
+      'dsh:restart': 'dsh-ctl restart',
+      'dsh:stop': 'dsh-ctl stop',
+      'dsh:status': 'dsh-ctl status',
+      'dsh:probe': 'dsh-ctl probe',
+      // 项目级 hmr（dsh-ctl 子命令）：注册全部插件包 lib/，一仓一 hmr
+      ...(type === 'host' || type === 'full' ? { 'dev:hmr': 'dsh-ctl dev-hmr' } : {}),
       // prepare：发布打包（pack / publish）时驱动全部插件包构建进 tarball
       prepare: 'pnpm -r build',
       // full：协议声明源 preinstall 硬守卫（住仓根：发布包不走这里，也不会崩）
@@ -103,6 +113,7 @@ function buildRootManifest(input: ManifestInput): Record<string, unknown> {
       typecheck: 'tsc --noEmit -p tsconfig.json',
     },
     devDependencies: {
+      '@dreamariner/dsh-ctl': `^${DSH_CTL_VERSION}`,
       '@types/node': '^24',
       typescript: '^5.9',
       vitest: '^5.0.3',
@@ -132,6 +143,11 @@ export function buildPackageManifest(input: ManifestInput): Record<string, unkno
     // remote-client 面给浏览器半边做类型化 RPC（TypertRemoteNamespaceMap 模块增强）。
     exports['./typert'] = { types: './lib/typert.host.d.ts', default: './lib/typert.host.js' }
     exports['./remote'] = { types: './lib/typert.remote-client.d.ts', default: './lib/typert.remote-client.js' }
+    // 公开非根类型子路径：typert 生成器要求 Remote 边界引用的 workspace 类型从
+    // 这里导出（"." 与 ./typert、./remote 均不计入），生成的 remote-client 契约
+    // d.ts 从这里 import。types 由 build 的 tsc 段（tsconfig.types.json）emit，
+    // default 是 tsdown host 段出的空壳（src/types.ts 只有 export type，运行期零副作用）
+    exports['./types'] = { types: './lib/types/types.d.ts', default: './lib/types.js' }
   }
 
   const dsh: Record<string, unknown> = { bundle: { patch: './cordis.patch.yml' } }
@@ -151,6 +167,8 @@ export function buildPackageManifest(input: ManifestInput): Record<string, unkno
     : undefined
 
   const devDependencies: Record<string, string> = {
+    // 工具面（tsdown 配置引用 manifest-deps 子路径；包 prepare 跑 dsh-ctl sync-pack-docs）
+    '@dreamariner/dsh-ctl': `^${DSH_CTL_VERSION}`,
     '@types/node': '^24',
     'js-yaml': '^4.1.0',
     tsdown: '^0.22.2',
@@ -191,18 +209,24 @@ export function buildPackageManifest(input: ManifestInput): Record<string, unkno
   // tsdown.config.ts（两段组合）只给 `pnpm dev` 的 watch 用。
   const scripts: Record<string, string> = hasClient
     ? {
-        build: 'tsdown --config tsdown.host.config.ts && tsdown --config tsdown.client.config.ts',
-        dev: 'tsdown --watch',
+        // full：末段 tsc emit lib/types/**（exports['./types'] 的 types 指向）；
+        // typert.remote-client.d.ts 从 ./types 子路径 import 边界类型，缺这段 =
+        // remote-client 契约的类型链断裂（活体仓 notify / image-design 均有三段）
+        build: hasTypert
+          ? 'tsdown --config tsdown.host.config.ts && tsdown --config tsdown.client.config.ts && tsc -p tsconfig.types.json'
+          : 'tsdown --config tsdown.host.config.ts && tsdown --config tsdown.client.config.ts',
+        // dev 编排走标准件（types watch + 删源清理在包级同样成立）
+        dev: 'dsh-ctl dev',
         // pack / publish 两路都会跑 prepare：构建后从仓根同步 README/LICENSE
         // （npm 只自动收录包目录内的这两件）
-        prepare: 'pnpm run build && node ../../scripts/sync-pack-docs.mjs',
+        prepare: 'pnpm run build && dsh-ctl sync-pack-docs',
       }
     : {
         build: 'tsdown',
-        dev: 'tsdown --watch',
+        dev: 'dsh-ctl dev',
         // pack / publish 两路都会跑 prepare：构建后从仓根同步 README/LICENSE
         // （npm 只自动收录包目录内的这两件）
-        prepare: 'tsdown && node ../../scripts/sync-pack-docs.mjs',
+        prepare: 'tsdown && dsh-ctl sync-pack-docs',
       }
   // test / typecheck 由 workspace 根壳承载（根 vitest 与根 tsconfig 覆盖全部插件包）
 
@@ -257,26 +281,27 @@ export function buildSingleManifest(input: ManifestInput): Record<string, unknow
     ...base,
     packageManager: 'pnpm@11.7.0',
     // 版本锚（机器可读真相源）：single 布局根 = 包，字段落在本 manifest；
-    // scripts/dsh-ctl.mjs 的版本门启动时拿它对账官方打包版。
+    // dsh-ctl 的版本门启动时拿它对账官方打包版。
     dshVersion: DSH_VERSION,
     scripts: {
       ...base.scripts,
       // hmr 原是 workspace 根壳的脚本，single 布局下由本包承载
-      ...(input.type === 'host' ? { 'dev:hmr': 'node scripts/dev-hmr.mjs' } : {}),
+      ...(input.type === 'host' ? { 'dev:hmr': 'dsh-ctl dev-hmr' } : {}),
       prepare: base.scripts.build, // 根 = 包：构建即发布产物（README / LICENSE 由 npm 自动收录）
-      'profile:add': 'node scripts/profile-add.mjs',
-      // DSH 实例管理（同 workspace 根壳）
-      'dsh:start': 'node scripts/dsh-ctl.mjs start',
-      'dsh:restart': 'node scripts/dsh-ctl.mjs restart',
-      'dsh:stop': 'node scripts/dsh-ctl.mjs stop',
-      'dsh:status': 'node scripts/dsh-ctl.mjs status',
-      'dsh:probe': 'node scripts/dsh-ctl.mjs probe',
+      'profile:add': 'dsh-ctl profile-add',
+      // DSH 实例管理（@dreamariner/dsh-ctl 的 bin，同 workspace 根壳）
+      'dsh:start': 'dsh-ctl start',
+      'dsh:restart': 'dsh-ctl restart',
+      'dsh:stop': 'dsh-ctl stop',
+      'dsh:status': 'dsh-ctl status',
+      'dsh:probe': 'dsh-ctl probe',
       test: 'vitest run',
       'test:watch': 'vitest',
       typecheck: 'tsc --noEmit -p tsconfig.json',
     },
     devDependencies: {
       ...base.devDependencies,
+      '@dreamariner/dsh-ctl': `^${DSH_CTL_VERSION}`,
     },
   }
 }

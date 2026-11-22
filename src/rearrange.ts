@@ -20,11 +20,113 @@
 // typert face 等）会让护栏 / 构建红。此时模板版备份在 <文件>.template、死半边检测
 // 会把话说破：提醒用户手动合入，而不是让脚手架替用户合并代码。
 
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { DSH_CTL_VERSION } from './manifest.ts'
 import type { PluginType } from './types.ts'
 import { buildPluginPlan, renderTemplateText, TEMPLATES } from './render.ts'
 
+/** 工具面配置面迁移（0.6.0 包化 + 子命令化）：删副本的配套动作：删了不改写引用，
+ *  升级即断（scripts 指向没了的文件、tsdown 配置 import 不到决策表、import-guard
+ *  动态 import 落空）。三代脚本口径统一映射到当前模板态：
+ *    node scripts/*.mjs（0.5.0 及更早）→ dsh-xxx bin（未发布过渡形态）→ dsh-ctl 子命令（现行）
+ *  只动精确匹配的生成值（用户自加脚本不动），全部幂等。devDep 缺失按引用面注入
+ *  ^DSH_CTL_VERSION（发布前跑 rearrange 会得到 404 的版本号，README 发节奏有说明）。 */
+function migrateToolfaceConfigFace(dir: string, result: RearrangeResult): void {
+  const touched: string[] = []
+  const scriptMap: Record<string, string> = {
+    'node scripts/dsh-ctl.mjs start': 'dsh-ctl start',
+    'node scripts/dsh-ctl.mjs restart': 'dsh-ctl restart',
+    'node scripts/dsh-ctl.mjs stop': 'dsh-ctl stop',
+    'node scripts/dsh-ctl.mjs status': 'dsh-ctl status',
+    'node scripts/dsh-ctl.mjs probe': 'dsh-ctl probe',
+    'node scripts/dsh-ctl.mjs url': 'dsh-ctl url',
+    'node scripts/profile-add.mjs': 'dsh-ctl profile-add',
+    'dsh-profile-add': 'dsh-ctl profile-add',
+    'node scripts/dev-hmr.mjs': 'dsh-ctl dev-hmr',
+    'dsh-dev-hmr': 'dsh-ctl dev-hmr',
+  }
+  // 引用面判定：tsdown 配置引 manifest-deps / 有 import-guard / prepare 用 sync-pack-docs
+  // （根 manifest 恒注入；hasCtlSurface 在循环内用已解析的 manifest 判，不重读文件）
+  const hasCtlSurface = (pkgDir: string, scripts: Record<string, string> | undefined, isRoot: boolean) =>
+    isRoot
+    || Object.values(scripts ?? {}).some((v) => typeof v === 'string' && v.includes('dsh-ctl sync-pack-docs'))
+    || existsSync(join(pkgDir, 'tests', 'import-guard.spec.ts'))
+    || readdirSync(pkgDir).some((n) => /^tsdown.*\.config\.ts$/.test(n)
+      && readFileSync(join(pkgDir, n), 'utf8').includes('manifest-deps'))
+
+  const pkgPaths = [join(dir, 'package.json')]
+  const packagesDir = join(dir, 'packages')
+  const packageDirs: string[] = []
+  if (existsSync(packagesDir)) {
+    for (const e of readdirSync(packagesDir, { withFileTypes: true })) {
+      if (!e.isDirectory() || e.name === 'node_modules') continue
+      const d = join(packagesDir, e.name)
+      if (existsSync(join(d, 'package.json'))) { pkgPaths.push(join(d, 'package.json')); packageDirs.push(d) }
+    }
+  }
+  for (const pkgPath of pkgPaths) {
+    if (!existsSync(pkgPath)) continue // 重排 fixture / 半残仓可能没有根 manifest：保守跳过
+    let manifest: { scripts?: Record<string, string>, devDependencies?: Record<string, string> }
+    try {
+      manifest = JSON.parse(readFileSync(pkgPath, 'utf8'))
+    } catch {
+      continue // manifest 损坏同上：改写不是本步的职责，不把损坏升级成崩溃
+    }
+    let changed = false
+    for (const [key, value] of Object.entries(manifest.scripts ?? {})) {
+      const mapped = scriptMap[value]
+      if (mapped !== undefined) { manifest.scripts![key] = mapped; changed = true }
+      else if (typeof value === 'string' && value.includes('scripts/sync-pack-docs.mjs')) {
+        manifest.scripts![key] = value.replace(/(node )?(\.\.\/)+scripts\/sync-pack-docs\.mjs/g, 'dsh-ctl sync-pack-docs')
+        changed = true
+      } else if (typeof value === 'string' && value.includes('dsh-sync-pack-docs')) {
+        manifest.scripts![key] = value.replaceAll('dsh-sync-pack-docs', 'dsh-ctl sync-pack-docs')
+        changed = true
+      }
+    }
+    const isRoot = pkgPath === join(dir, 'package.json')
+    if (hasCtlSurface(join(pkgPath, '..'), manifest.scripts, isRoot)
+      && manifest.devDependencies?.['@dreamariner/dsh-ctl'] === undefined) {
+      manifest.devDependencies = { ...manifest.devDependencies, '@dreamariner/dsh-ctl': `^${DSH_CTL_VERSION}` }
+      changed = true
+    }
+    if (changed) {
+      writeFileSync(pkgPath, `${JSON.stringify(manifest, null, 2)}\n`)
+      touched.push(pkgPath.slice(dir.length + 1) || 'package.json')
+    }
+  }
+
+  // tsdown 配置：manifest-deps 相对路径导入 → 包引用（root + packages/* 两层即两种布局）
+  const configTargets = [...packageDirs, dir]
+  for (const d of configTargets) {
+    for (const n of readdirSync(d)) {
+      if (!/^tsdown.*\.config\.ts$/.test(n)) continue
+      const p = join(d, n)
+      let t = readFileSync(p, 'utf8')
+      const next = t.replace(/from ['"](\.\.\/)*(\.\/)?scripts\/lib\/manifest-deps\.mjs['"]/g, "from '@dreamariner/dsh-ctl/manifest-deps'")
+        .replaceAll('scripts/lib/manifest-deps.mjs', '@dreamariner/dsh-ctl/manifest-deps')
+      if (next !== t) { writeFileSync(p, next); touched.push(p.slice(dir.length + 1)) }
+    }
+    // import-guard：动态 import 本仓 scripts/lib → 静态包引用（GUARD_SPECS 在跨布局重排
+    // 时会被模板版顶掉；同布局升级只有这里能改写它）
+    const guard = join(d, 'tests', 'import-guard.spec.ts')
+    if (existsSync(guard)) {
+      let t = readFileSync(guard, 'utf8')
+      t = t.replace(/import \{ pathToFileURL \} from 'node:url'\n/, "import { devDepsOf, depsOf, peersOf, readManifest, runtimeAllowed } from '@dreamariner/dsh-ctl/manifest-deps'\n")
+      t = t.replace(/(?:\/\/[^\n]*manifest-deps[^\n]*\n)?(?:\/\/[^\n]*动态引入[^\n]*\n)?const \{ devDepsOf, depsOf, peersOf, readManifest, runtimeAllowed \} = await import\(\s*pathToFileURL\(join\(ROOT, 'scripts', 'lib', 'manifest-deps\.mjs'\)\)\.href\s*\)\n?/, '')
+      t = t.replaceAll('scripts/lib/manifest-deps.mjs', '@dreamariner/dsh-ctl/manifest-deps')
+      if (t !== readFileSync(guard, 'utf8')) { writeFileSync(guard, t); touched.push(guard.slice(dir.length + 1)) }
+    }
+  }
+
+  if (touched.length > 0) {
+    result.warnings.push(
+      `工具面配置面已改写到现行口径（${touched.join(', ')}）：脚本走 dsh-ctl 子命令，`
+        + `devDep 补为 @dreamariner/dsh-ctl ^${DSH_CTL_VERSION}（未发布前是 404 号，发布后 pnpm update 生效）。`,
+    )
+  }
+}
 /** 仓的布局形态。 */
 export type Layout = 'single' | 'workspace'
 
@@ -209,6 +311,41 @@ function deadHalfWarnings(dst: string, newType: PluginType): string[] {
  */
 export function cleanupRearrangedLayout(dir: string, input: RearrangeInput, from: Layout, to: Layout): RearrangeResult {
   const result: RearrangeResult = { ran: false, from, to, moved: [], conflicts: [], removed: [], warnings: [] }
+  // 0.6.0 起工具面全部包化（@dreamariner/dsh-ctl devDep + bin），旧脚本副本不再是任何
+  // 布局的渲染面。存量仓重排时删掉遗留副本（这些文件原属「总是重渲染」的配置面，
+  // 不支持用户手改，无条件删除与新语义一致）；0.5.0 及更早生成的仓升级后靠这条收口，
+  // 不再持有过期副本。ensure-protocol 不在列：preinstall 先于依赖安装（bin 不可用），
+  // 它必须留仓。
+  const legacyScripts = [
+    'scripts/dsh-ctl.mjs',
+    'scripts/profile-add.mjs',
+    'scripts/dev-hmr.mjs',
+    'scripts/lib/manifest-deps.mjs',
+    'scripts/sync-pack-docs.mjs',
+  ]
+  const removedLegacy: string[] = []
+  for (const rel of legacyScripts) {
+    const legacy = join(dir, ...rel.split('/'))
+    if (existsSync(legacy)) {
+      rmSync(legacy)
+      result.removed.push(rel)
+      removedLegacy.push(rel)
+    }
+  }
+  // scripts/lib 空了就一并删目录
+  const libDir = join(dir, 'scripts', 'lib')
+  if (existsSync(libDir) && readdirSync(libDir).length === 0) {
+    rmSync(libDir, { recursive: true })
+  }
+  if (removedLegacy.length > 0) {
+    result.warnings.push(
+      `旧脚本副本已删除（${removedLegacy.join(', ')}）：实例管理 / 装载 / hmr / 文档同步改由 devDependency`
+        + ` @dreamariner/dsh-ctl ^${DSH_CTL_VERSION} 提供（package.json scripts 已改写为子命令调用）。`,
+    )
+  }
+  // 删副本的配套动作：脚本字符串 / tsdown 导入 / import-guard 改写到现行口径（幂等，
+  // 已是现行口径的仓零改动零警告）
+  migrateToolfaceConfigFace(dir, result)
   if (from === to) return result
 
   if (from === 'single' && to === 'workspace') {

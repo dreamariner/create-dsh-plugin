@@ -101,33 +101,59 @@ workspace 布局不是 full 的权宜：typert 生成器结构性要求被分析
 - 双端插件的构建与护栏形态：同代 DSH 外部插件仓的实战沉淀
 - DSH 版本锚：`0.2.2-rc.5`（`src/manifest.ts` 的 `DSH_VERSION`）
 
-## 开发本仓
+## 脚本副本边界（工具面全部包化）
 
-```sh
-pnpm install
-pnpm test        # 自测（参数解析 + 三类型模板矩阵 + add 根接线 + manifest 形态）
-pnpm typecheck
-pnpm build       # 单文件 bin（lib/index.js，shebang 保留 + 依赖全量内联）
-```
+0.6.0 起**所有跨仓标准面脚本全部包化**进 `packages/dsh-ctl`（目标：生成仓零脚本副本，
+升级 = `pnpm update @dreamariner/dsh-ctl`，不再逐仓覆盖文件）：
 
-> 开发本仓要 **node ≥ 24.9**（与 DSH 宿主对齐：DSH 官方 `engines.node: >=24.9.0`，自
-> 0.2.1-rc.2 起不再支持 Node 22）。本仓工具链自身只要 ≥ 22.18（vitest 5 / tsdown 0.22
-> 的 engines），被 24.9 盖住；跑已发布的包本体（`npx`）node ≥ 20 即可。
+| 工具 | 调用形态 | 职责 | 每仓差异的消解方式 |
+|---|---|---|---|
+| 实例管理 | `dsh-ctl start/restart/stop/status/url/probe/record` | 五步重启（含 `--detached` 回合外托管）/ 装载探针 / 状态记录 | 仓库根与探针目标运行时发现 |
+| profile 安装 | `dsh-ctl profile-add` | 装前构建 + 装包 + 登记 bundles + 自检 | 安装目标 = bundle 持有者 ∪ bundle patch `- insert:` 行挂载的插件包（聚合拓扑原生支持：一个 bundle 挂多个插件，patch 即安装清单真源，只登记 bundle、自检按角色分叉；自动派生顺带修掉旧模板「多插件仓只装第一个」的缺口）；`--plugin` 可选子集 |
+| hmr 接线 | `dsh-ctl dev-hmr` | 本仓 lib/ 注册进 home patch 的 hmr watch 根 | 仓库根运行时发现；js-yaml 从宿主仓借用（零依赖红线，按能力校验） |
+| 包文档同步 | `dsh-ctl sync-pack-docs` | prepare 把仓根 README / LICENSE 同步进包目录 | workspace 根向上发现 |
+| 构建依赖策略 | `@dreamariner/dsh-ctl/manifest-deps`（子路径导出） | tsdown 配置引用的 hostDeps / runtimeAllowed（依赖决策表单一来源） | 纯函数，manifest 由调用方传入 |
 
-本地试跑：`node lib/index.js <name> --type <t> --dir <dir> --no-install --no-git`；
-追加试跑：`node lib/index.js add <name> --type <t> --no-install --no-git`（在生成仓根执行）。
+**唯一留仓的脚本**：`scripts/ensure-protocol.mjs`（full 形态）：它挂在 preinstall，先于
+依赖安装执行（bin 尚不可用），鸡生蛋约束决定了它必须住仓。
 
-改模板后跑三件套：自测（文件清单断言会拦「加了模板忘了进 plan」）→ 本地生成三种类型
-→ 生成项目里跑 `pnpm install && pnpm build && pnpm typecheck && pnpm test`，再 `add`
-另一种类型验证多插件共存与 typert 接线。
+**仓自有脚本不算副本**：聚合仓的装载拓扑各不相同，其自有 profile-add
+是刻意分叉的仓代码，不随模板升级。
+
+历史判定记录（0.6.0 定稿前曾评估为「仅 dsh-ctl 包化」，后被「消灭一切模板副本」的
+目标推翻）：dev-hmr / manifest-deps 当时以「零漂移、低频、重排兜底」留仓；profile-add
+以「每仓差异是设计使然」留仓。最终全部包化的关键差异：运行时发现把每仓差异消解在
+包内，模板占位符（`__PACKAGE_NAME__` / `__SELF_LINK_SUFFIX__` / `__PACKAGE_MANAGER__` /
+`__MANIFEST_DEPS_REL__`）全部退役。
+
+⚠️ **发布前不要对子仓跑重排**：模板现在写入 `^DSH_CTL_VERSION`（未发布的版本号），
+install 会 404。npm 发布后，子仓升级 SOP = 重排（刷新全部 config/doc face）+
+`pnpm update @dreamariner/dsh-ctl`。
 
 ## 发布
 
 ```sh
-pnpm publish     # prepare 构建后打包；scoped 包已配 access=public
+pnpm --filter @dreamariner/dsh-ctl publish && pnpm publish
+# 一行连跑，顺序不变：① ctl（@dreamariner/dsh-ctl）② 根包（@dreamariner/create-dsh-plugin，prepare 构建后打包）
+# 注意：--dir / -C 会被 pnpm publish 原样透传给 npm 而报 EUSAGE，选目录用 --filter 或先 cd
 ```
 
-发布前在 [CHANGELOG.md](CHANGELOG.md) 记版本条目（含日期），随发布 commit 一起上；
-发布后打 `git tag <版本>` 并推送，GitHub 的 compare 链接与 Releases 页都靠 tag。
+**顺序必须 ctl 先行**：脚手架渲染的生成仓 devDependencies 写 `^0.6.0`，消费者 `pnpm
+install` 时会从 npm 解析 dsh-ctl，ctl 没上线就是 404。**两包各发一次**（npm 没有原子
+多包发布，2FA 各提示一次，可 `--otp=<码>` 显式带），`&&` 保证顺序，ctl 先上线后任何人
+install 都解析得到。bin 写裸相对路径（npm 规范口径）：npm 11 的发布归一化会剥掉 `./`
+前缀，目录态直发甚至会整条摘除 bin。
+
+**锁步版本**：两个包永远同号（内容耦合高，分开编号只制造漂移认知）。发布 = 三处一起改
+版本：根 package.json、`src/manifest.ts` 的 `DSH_CTL_VERSION`、
+`packages/dsh-ctl/package.json`（tests/render.spec.ts 有机械校验），然后按上面顺序两个
+包各自 `pnpm publish`。CHANGELOG 各记各的：根包记在 [CHANGELOG.md](CHANGELOG.md)，dsh-ctl 记在
+[packages/dsh-ctl/CHANGELOG.md](packages/dsh-ctl/CHANGELOG.md)（仅脚手架侧变更的版本，
+ctl 侧可记「无 ctl 变更」）。发布前记版本条目（含日期），随发布 commit 一起上；发布后打
+`git tag <版本>` 并推送，GitHub 的 compare 链接与 Releases 页都靠 tag。
+
+**发布后收尾（消费仓换轨，SOP）**：各插件仓把 devDependencies 的
+`link:../create-dsh-plugin/packages/dsh-ctl` 换成 `^0.6.0`，`pnpm install`；存量仓再跑
+一次 rearrange（老布局收口）。在换轨前， rearrange 会写出 404 的版本号，勿跑。
 
 发布后：`npx @dreamariner/create-dsh-plugin`。

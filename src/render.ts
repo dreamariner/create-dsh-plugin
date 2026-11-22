@@ -46,9 +46,6 @@ export const PLACEHOLDERS = [
   'SERVICE_KEY',
   'PLUGIN_REL',
   'PLUGIN_TYPE_LABEL',
-  'MANIFEST_DEPS_REL',
-  'SELF_LINK_SUFFIX',
-  'PACKAGE_MANAGER',
   'SCAFFOLD_DATE',
 ] as const
 
@@ -70,18 +67,13 @@ export function substitutionsOf(opts: ScaffoldOptions, layout: 'single' | 'works
     __PLUGIN_TYPE_LABEL__: opts.type === 'host' ? '纯 Node 半边' : opts.type === 'client' ? '纯浏览器半边' : 'host + client 双端',
     // 插件包相对仓根的目录（single = 根本身）
     __PLUGIN_REL__: single ? '.' : `packages/${opts.pluginId}`,
-    // tsdown 配置引用根 scripts/lib/manifest-deps.mjs 的相对路径
-    __MANIFEST_DEPS_REL__: single ? './scripts/lib/manifest-deps.mjs' : '../../scripts/lib/manifest-deps.mjs',
-    // profile-add 用：本包相对仓根的 link 后缀（single = 根本身）
-    __SELF_LINK_SUFFIX__: single ? '' : `/packages/${opts.pluginId}`,
-    __PACKAGE_MANAGER__: 'pnpm@11.7.0',
     // 文档 frontmatter 的 last-updated / created 用（本地时区日期）
     __SCAFFOLD_DATE__: new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10),
   }
 }
 
 /** 仓库根文件。workspace（full）：根壳 + 项目共用脚本；single（host / client）：
- *  根即插件包，只要单包版的 gitignore / README / vitest 与 manifest-deps。 */
+ *  根即插件包，只要单包版的 gitignore / README / vitest。 */
 export function buildRootPlan(type: PluginType): RenderFile[] {
   if (layoutOf(type) === 'single') {
     const root: RenderFile[] = [
@@ -93,11 +85,7 @@ export function buildRootPlan(type: PluginType): RenderFile[] {
       { from: 'common/docs/wiki/00-变更日志.md.tpl', to: 'docs/wiki/00-变更日志.md' },
       { from: 'common/LICENSE', to: 'LICENSE' },
       { from: 'common/vitest.single.config.ts.tpl', to: 'vitest.config.ts' },
-      { from: 'common/scripts/lib/manifest-deps.mjs', to: 'scripts/lib/manifest-deps.mjs' },
-      { from: 'common/scripts/profile-add.mjs.tpl', to: 'scripts/profile-add.mjs' },
-      { from: 'common/scripts/dsh-ctl.mjs.tpl', to: 'scripts/dsh-ctl.mjs' },
     ]
-    if (type === 'host') root.push({ from: 'common/scripts/dev-hmr.mjs.tpl', to: 'scripts/dev-hmr.mjs' })
     return root
   }
   const root: RenderFile[] = [
@@ -111,13 +99,7 @@ export function buildRootPlan(type: PluginType): RenderFile[] {
     { from: 'common/pnpm-workspace.yaml.tpl', to: 'pnpm-workspace.yaml' },
     { from: 'tsconfig/root.json.tpl', to: 'tsconfig.json' },
     { from: 'common/vitest.root.config.ts.tpl', to: 'vitest.config.ts' },
-    // 项目共用脚本（单一拷贝；插件包的 tsdown 配置经 ../../ 引用 manifest-deps）
-    { from: 'common/scripts/lib/manifest-deps.mjs', to: 'scripts/lib/manifest-deps.mjs' },
-    { from: 'common/scripts/sync-pack-docs.mjs', to: 'scripts/sync-pack-docs.mjs' },
-    { from: 'common/scripts/profile-add.mjs.tpl', to: 'scripts/profile-add.mjs' },
-    { from: 'common/scripts/dsh-ctl.mjs.tpl', to: 'scripts/dsh-ctl.mjs' },
   ]
-  root.push({ from: 'common/scripts/dev-hmr.mjs.tpl', to: 'scripts/dev-hmr.mjs' })
   root.push({ from: 'full/tsconfig.host.json.tpl', to: 'tsconfig.host.json' })
   root.push({ from: 'full/scripts/ensure-protocol.mjs.tpl', to: 'scripts/ensure-protocol.mjs' })
   return root
@@ -177,10 +159,13 @@ export function buildPluginPlan(type: PluginType, pluginId: string, layout: 'wor
   const bundleShape: RenderFile = type === 'host'
     ? { from: 'host/tests/bundle-shape.spec.ts.tpl', to: at('tests/bundle-shape.spec.ts') }
     : { from: 'client/tests/bundle-shape.spec.ts.tpl', to: at('tests/bundle-shape.spec.ts') }
-  // full 专属：typert 接线（face 配置 / wire 契约 / 协议守卫；守卫脚本住根 scripts/）
+  // full 专属：typert 接线（face 配置 / wire 契约 / 公开类型子路径 / 协议守卫）
   const typert: RenderFile[] = type === 'full'
     ? [
         { from: 'full/tsconfig.typert.json.tpl', to: at('tsconfig.typert.json') },
+        { from: 'full/tsconfig.types.json.tpl', to: at('tsconfig.types.json') },
+        { from: 'full/src/contract.ts.tpl', to: at('src/contract.ts') },
+        { from: 'full/src/types.ts.tpl', to: at('src/types.ts') },
         { from: 'full/src/remote.ts.tpl', to: at('src/remote.ts') },
         { from: 'full/src/index.ts.tpl', to: at('src/index.ts') },
         { from: 'full/tests/protocol-vendor.spec.ts.tpl', to: at('tests/protocol-vendor.spec.ts') },
@@ -305,7 +290,7 @@ function renderFiles(opts: ScaffoldOptions, plan: RenderFile[], rootDir: string,
     if (file.from.endsWith('.tpl')) {
       writeFileSync(dest, renderTemplateText(src, opts.type, sub, layout))
     } else {
-      // 非 .tpl 文件原样拷贝（如 manifest-deps.mjs 这类零占位符的通用模块）
+      // 非 .tpl 文件原样拷贝（如 LICENSE 这类零占位符的通用文件）
       cpSync(src, dest)
     }
     count++

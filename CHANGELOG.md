@@ -3,6 +3,90 @@
 本仓所有显著变更记录于此。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)；
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)（0.x 阶段 minor 允许破坏性变更）。
 
+## [0.6.0] - 2026-11-22
+
+### 新增
+
+- **restart 流程重设计（五步）**：在飞回合守卫 → 优雅停止 → 新鲜度构建 → 启动 →
+  就绪装载探针。守卫升级为「问运行时」：优先实例 Web API `session/list` 的 `running`
+  标志（agents 实时状态，含子代理），RPC 不可达回退转录本扫描；语义从 opt-in 改为
+  **默认开**（`DSH_INFLIGHT_GUARD=0` 显式关，旧值 `=1` 兼容），`DSH_FORCE_STOP=1` 越过
+  不变；`--wait-quiet N`（或 `DSH_WAIT_QUIET`）把拦改等，每 3 秒复评直到安静或超时。
+  **agent 委托重启 `dsh:restart --detached`**：回合内直接 restart 会自杀（DSH 退出
+  清理按进程组收割工具子进程，start 轮不到执行），--detached 把重启 re-exec 到脱离
+  宿主进程组的托管进程，等安静（默认 120 秒）后走完整五步，全程日志落
+  `$DSH_HOME/logs/dsh-ctl-restart.log`。构建门改**新鲜度驱动**（`lib/index.js` 缺失
+  或早于 `src/` 最新 mtime 才 build，失败阻断不变）；装载探针并入启动就绪（URL 可达
+  后查 `pluginInventory/list` 直到本插件 active，约 90 秒上限，未装载 / 非 active 按
+  退出码 5/4 失败并给指引）
+- **dsh-ctl 包化（终结「模板副本」维护面）**：DSH 实例管理标准面从
+  `templates/common/scripts/dsh-ctl.mjs.tpl` 副本迁出，成为本仓 workspace 成员包
+  [packages/dsh-ctl](packages/dsh-ctl/)（`@dreamariner/dsh-ctl`，零依赖单文件 cli.mjs）。
+  **锁步版本**：ctl 与脚手架永远同号（内容耦合高，分开编号只制造漂移认知），发布 =
+  根 package.json / `DSH_CTL_VERSION` / ctl 包三处一起改（机械校验在
+  tests/render.spec.ts）。生成仓不再渲染 `scripts/dsh-ctl.mjs`，改由
+  devDependency `^DSH_CTL_VERSION` + bin scripts（`dsh-ctl start` 等，pnpm 自动链）；
+  升级实例管理 = 子仓 `pnpm update @dreamariner/dsh-ctl`，不再逐仓覆盖文件
+- **运行时发现取代模板占位符**（dsh-ctl 包，见其 CHANGELOG）：仓库根
+  （`--root` > `DSH_ROOT` > cwd 向上找带 `dshVersion`/`dsh` 字段的 manifest）与探针目标
+  （`--plugin` 可重复 > `DSH_PLUGIN_NAME` > 根 manifest `dsh.probeTargets` >
+  `dsh.bundle` 持有者自动派生）。顺带修正一处旧缺陷：workspace 布局的副本探针只钉
+  第一个插件名，派生后本仓全部 dsh.bundle 持有者都进探针；聚合仓拓扑（bundle 在聚合包、运行时插件在另一包）用根 manifest 显式 `dsh.probeTargets` 声明
+- **工具面全部包化**（同一次重设计的第二阶段）：profile-add / dev-hmr /
+  sync-pack-docs / manifest-deps 四件模板脚本也迁入 dsh-ctl 包（三个工具实现 +
+  `./manifest-deps` 子路径导出），生成仓 scripts/ 只剩 full 形态的 ensure-protocol
+  （preinstall 先于依赖安装，bin 不可用，必须住仓）。模板占位符
+  `__PACKAGE_NAME__` / `__SELF_LINK_SUFFIX__` / `__PACKAGE_MANAGER__` /
+  `__MANIFEST_DEPS_REL__` 全部退役（运行时发现取代）。顺带修掉旧模板的两处缺口：
+  多插件 workspace 仓的 profile 安装只装第一个插件（现装全部 dsh.bundle 持有者）；
+  插件包 tsdown 配置对 scripts/lib 的相对路径引用（现走包版本化导入）；
+  dev-hmr 的 js-yaml 借用补能力校验（js-yaml 5 起 `Type` 构造器没了，
+  解析成功 ≠ 可用，实测 media-platforms-center 根壳无 js-yaml、回落撞上插件包的
+  js-yaml 5 暴露此洞）
+- **工具面收敛为 dsh-ctl 子命令**（同版内接口定稿，未发布故无兼容包袱）：三个独立
+  bin（dsh-profile-add / dsh-dev-hmr / dsh-sync-pack-docs）退役，bins 收敛为单个
+  `dsh-ctl`，三个工具实现 main() 化经 cli.mjs 路由（isMainEntry 参数化，各文件保留
+  直跑能力；环形导入靠函数声明提升语义成立）。生成仓 scripts 相应改为
+  `dsh-ctl profile-add` / `dsh-ctl dev-hmr` / `dsh-ctl sync-pack-docs`。
+  rearrange 补配置面改写步骤：删旧副本的配套动作（scripts 三代口径精确映射 + tsdown
+  manifest-deps 导入改包引用 + import-guard 改静态包引用 + ctl devDep 按引用面注入），
+  存量仓升级不再「删了文件不改引用」
+- **聚合拓扑一等公民**（一个 bundle 挂多个插件，正常 DSH 形态，内部聚合仓是首个实例）：
+  profile-add 的安装目标与 dsh-ctl 的探针目标派生都认 bundle patch（`dsh.bundle.patch`
+  声明）里的 `- insert:` 行（DSH 原生真源），加插件 = patch 加一行 insert，零新
+  manifest 字段。安装时 bundle 与插件连装但**只登记 bundle**（插件进 bundles 名单 =
+  双重挂载），自检按角色分叉；探针派生 = 运行时能力的 bundle（纯配置 bundle 不进
+  pluginInventory，探了必假失败）∪ insert 插件。内部聚合仓据此收敛：仓自有安装脚本
+  退役，profile:add → `dsh-ctl profile-add`，bootstrap.sh 委托标准件
+- **full 模板补公开类型子路径（types 段）**：typert 生成器要求 Remote 边界类型从公开
+  非根类型子路径导出（生成的 lib/typert.remote-client.d.ts 从 `@pkg/types` import），
+  但模板从来没有这段：每个真实 full 仓（notify / image-design / 内部聚合仓的 memory 插件）
+  都独立手工补过同一套。现模板补齐：`tsconfig.types.json` + `src/contract.ts`（边界
+  类型单一来源）+ `src/types.ts`（`export type *` 转发口，tsdown host 段出 lib/types.js
+  空壳）+ build 末段 `tsc -p tsconfig.types.json` + exports['./types']；demo remote
+  face 改从 contract.ts 引边界类型（生成器约束进模板注释）。profile-add 自检相应补
+  `./types` 产物存在性检查。同批：`manifest-deps.d.mts` 声明面：manifest-deps 是
+  裸 .mjs，生成仓 import-guard 静态包引用后在根 `tsc --noEmit` 下 TS7016（notify
+  实测带伤），伴生声明文件修复所有消费方
+- **dev 编排进标准件（`dsh-ctl dev`）**：替代根壳的 `pnpm -r --parallel dev` 与包级
+  `tsdown --watch`。每包两路 lane（组合 `tsdown --watch`：host + client 两段；
+  `tsc --watch`：types 工程，若有 `tsconfig.types.json`），输出带 `[包:段]` 前缀，
+  单路退出即整体收手（半新半旧比直接停更误导）；可选 `--typecheck`（根 typecheck
+  lane）、`--only <包名>`、`--no-prune`。**删源文件自动清理陈旧产物**：轮询检测
+  （2s；不用 fs.watch，沙箱下 EMFILE 异步报极易漏）→ 该包按 build 段序完整重建 →
+  删掉重建期间没被重写的产物（mtime 界判定，哈希 chunk 零误伤；构建失败不清理）。
+  机制移植自聚合仓 dev-watch 的实测版本（EMFILE / 哈希误伤 / 失败保产物三个教训
+  一并入库）。生成仓 dev scripts 相应改 `dsh-ctl dev`
+- 本仓 workspace 化：根包不变，新增 `pnpm-workspace.yaml`（packages/*）与
+  packages/dsh-ctl（含自己的 CHANGELOG / README / 测试套件，原各仓副本的护栏用例迁入）
+
+### 变更
+
+- 生成仓的 `pnpm dsh:*` 命令名与语义全部不变，仅底层从「本地脚本」换成「bin 调用」；
+  模板文档（AGENTS.md.tpl / README.tpl）的实例管理段落口径同步
+- `stop` / `restart` 的守卫判据信息带来源标注（runtime / transcript / not-running），误拦时可一眼看出走了哪条判据
+- 发布节奏：两个包各自 `pnpm publish`，见 README「发布」节
+
 ## [0.5.0] - 2026-11-19
 
 > 本版是自 0.3.2（npm 上最后一个发布版）之后的第一个发布版。0.4.0 / 0.4.1 / 0.4.2
@@ -150,8 +234,8 @@
   （形态速记新增一条 + typert 纪律红线补 client 半边口径）、SKILL.md（typert 纪律）、
   `tsdown/full.ts.tpl` client 段注释。依据：DSH `packages/client/tsdown.client.ts` 的
   `INLINE_SAFE` / `GENERATED_REMOTE`（no runtime identity to share）与官方 client 装配
-  `api/remotes/src/client` 的实践；实证：dsh-notify / dsh-ledger / dsh-pilot /
-  luna-dsh-memory 四个 full 插件 client 产物逐一同构（协议包与 zod 内联、react 外置、
+  `api/remotes/src/client` 的实践；实证：dsh-notify / dsh-ledger / dsh-pilot 与
+  内部聚合仓 memory 插件，共四个 full 插件 client 产物逐一同构（协议包与 zod 内联、react 外置、
   自挂载）
 
 ## [0.4.0] - 2026-11-16
@@ -270,6 +354,7 @@
 - 根 tsconfig 收编全部插件包 tests（测试也进类型检查）
 - 生成物 manifest 的 exports 补展示元数据导出面（`./locale/*.json` 与 `./icon`）
 
+[0.6.0]: https://github.com/dreamariner/create-dsh-plugin/compare/0.5.0...0.6.0
 [0.5.0]: https://github.com/dreamariner/create-dsh-plugin/compare/0.3.2...0.5.0
 [0.4.2]: https://github.com/dreamariner/create-dsh-plugin/compare/7282b5e...e2c3a19
 [0.4.1]: https://github.com/dreamariner/create-dsh-plugin/compare/7282b5e...e2c3a19

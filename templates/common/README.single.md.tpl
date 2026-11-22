@@ -32,15 +32,18 @@ lifecycle）；`pnpm add <spec> --dir <profile>`；把包名幂等追加进 prof
 
 ```sh
 pnpm dsh:status     # 实例在跑与否 + 访问地址
-pnpm dsh:start      # 启动实例（启动前构建门：构建失败阻断启动）
-pnpm dsh:restart    # 优雅停止后重启（默认后台）
+pnpm dsh:start      # 启动实例（构建门新鲜度驱动：产物缺失或比 src/ 旧才 build；就绪后查本插件装载）
+pnpm dsh:restart    # 五步重启：守卫 → 停 → 新鲜度构建 → 起 → 装载探针（默认后台）
+pnpm dsh:restart --detached   # agent 委托重启（回合外托管进程，等安静后执行）
 pnpm dsh:stop       # 优雅停止
 pnpm dsh:probe      # 连实例验证本插件装载且 active
 ```
 
 纪律：实例固定经 `dsh:start` 启动（脚本给打包版带 `--inspect` 并等就绪）；Dock 直启的
-实例没有 inspector，stop / restart 管不了。环境变量：`DSH_HOME` / `DSH_PROFILE` /
-`DSH_LOG` / `DSH_DESKTOP_APP` / `DSH_DESKTOP_FORM`（=dev 需 `DSH_CHECKOUT`）。
+实例没有 inspector，stop / restart 管不了。agent 在回合内直接 restart 会自杀（DSH 退出
+清理按进程组收割工具子进程），一律走 `dsh:restart --detached`（回合外托管）。环境变量：
+`DSH_HOME` / `DSH_PROFILE` / `DSH_LOG` / `DSH_DESKTOP_APP` / `DSH_DESKTOP_FORM`（=dev 需
+`DSH_CHECKOUT`）。
 
 ⚠ 这组命令走主进程 inspector 通道（全局 `WebSocket`）→ 要 **node ≥ 22**；node 20 上
 `dsh:status` / `dsh:start` 会直接报「需 node ≥ 22」。其余命令 node ≥ 20 即可。
@@ -52,7 +55,7 @@ pnpm dsh:probe      # 连实例验证本插件装载且 active
 
 ```sh
 pnpm install
-pnpm dev           # watch 构建：保存即重建 lib/
+pnpm dev           # watch 编排（dsh-ctl dev）：保存即重建 lib/，删源文件自动清陈旧产物
 <!--#if host-->pnpm dev:hmr       # host 半边热重载接线（见下）
 <!--#endif-->pnpm test          # vitest run
 pnpm typecheck     # tsc --noEmit
@@ -92,7 +95,6 @@ src/index.ts        <!--#if host-->宿主半边入口（apply + inject + Config�
 locale/*.json       展示元数据（meta.title / meta.description）
 icon.svg            插件图标（≤ 256 KiB）
 tests/              bundle 形态守卫 / client 边界护栏 / 自身用例
-scripts/lib/manifest-deps.mjs  依赖策略单一来源（不变式 I1/I2，tsdown 配置引用）
 <!--#if client-->tsdown.host.config.ts  host 段构建（src/index.ts → lib/index.js，装载入口）
 tsdown.client.config.ts client 段构建（src/client/index.tsx → lib/client.js）
 tsdown.config.ts        dev watch 组合（两段）

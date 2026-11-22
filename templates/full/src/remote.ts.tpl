@@ -17,6 +17,7 @@
 // （薄契约 + 可单测的实现，与本文件分离）。
 
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import type { EchoArgs, EchoResult, PingResult } from './contract.ts'
 
 // 服务契约的 Context 增强：client 与宿主侧都能类型化地访问 ctx.remote.<key>。
 declare module '@deepseek-ai/cordis' {
@@ -31,16 +32,18 @@ export class __PASCAL_NAME__Remote extends TypertRemoteService {
     super(ctx, '__SERVICE_KEY__')
   }
 
-  /** 无参探活：验证 wire 链路（client 调 ctx.remote.__SERVICE_KEY__.ping()）。 */
+  /** 无参探活：验证 wire 链路（client 调 ctx.remote.__SERVICE_KEY__.ping()）。
+   *  ⚠ 边界类型从 src/contract.ts 引（经 ./types 子路径公开），不要内联展开：
+   *  生成器要求 Remote 边界类型从公开非根类型子路径导出（见 contract.ts 头注释）。 */
   @Remote('ping')
-  ping(signal: AbortSignal): Promise<{ pong: true }> {
+  ping(signal: AbortSignal): Promise<PingResult> {
     signal.throwIfAborted()
     return Promise.resolve({ pong: true })
   }
 
   /** 带参回显：展示 args 形参约定（形参名 = wire 名）。 */
   @Remote('echo')
-  echo(args: { message: string }, signal: AbortSignal): Promise<{ echoed: string }> {
+  echo(args: EchoArgs, signal: AbortSignal): Promise<EchoResult> {
     signal.throwIfAborted()
     return Promise.resolve({ echoed: args.message })
   }

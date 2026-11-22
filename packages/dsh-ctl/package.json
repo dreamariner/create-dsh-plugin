@@ -1,0 +1,41 @@
+{
+  "name": "@dreamariner/dsh-ctl",
+  "description": "DSH 插件仓标准工具 CLI（dsh-ctl）：实例管理（start/restart/stop/status/probe）+ 工具面子命令（profile-add / dev-hmr / sync-pack-docs）+ 构建依赖策略（manifest-deps 子路径导出）。零 dependencies 单文件集，脚手架生成仓经 bin 调用，不再持有本地副本。",
+  "version": "0.6.0",
+  "type": "module",
+  "main": "./cli.mjs",
+  "exports": {
+    ".": "./cli.mjs",
+    "./manifest-deps": "./manifest-deps.mjs"
+  },
+  "bin": {
+    "dsh-ctl": "cli.mjs"
+  },
+  "files": [
+    "cli.mjs",
+    "profile-add.mjs",
+    "dev-hmr.mjs",
+    "sync-pack-docs.mjs",
+    "manifest-deps.mjs",
+    "manifest-deps.d.mts",
+    "dev.mjs"
+  ],
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "cordis"
+  ],
+  "license": "Apache-2.0",
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "js-yaml": "^4.1.0"
+  }
+}

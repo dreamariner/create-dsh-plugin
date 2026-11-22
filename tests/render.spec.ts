@@ -9,7 +9,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildPlan, buildPluginPlan, buildRootPlan, PLACEHOLDERS, renderPluginPackage, renderProject, substitutionsOf } from '../src/render.ts'
-import { buildManifests, buildPackageManifest, layoutOf, DSH_VERSION } from '../src/manifest.ts'
+import { buildManifests, buildPackageManifest, layoutOf, DSH_VERSION, DSH_CTL_VERSION } from '../src/manifest.ts'
 import { wireHostFaceConfig } from '../src/finalize.ts'
 import type { PluginType, ScaffoldOptions } from '../src/types.ts'
 
@@ -39,13 +39,12 @@ function fakeOpts(type: PluginType, over: Partial<ScaffoldOptions> = {}): Scaffo
 
 // ── single 布局（host / client）：根 = 插件包 ──────────────────────────────
 const DOCS = ['docs/issues/AGENTS.md', 'docs/issues/_template.md', 'docs/wiki/00-变更日志.md']
-const SINGLE_ROOT = ['.gitignore', 'README.md', 'AGENTS.md', ...DOCS, 'LICENSE', 'vitest.config.ts', 'scripts/lib/manifest-deps.mjs', 'scripts/profile-add.mjs', 'scripts/dsh-ctl.mjs']
-const SINGLE_ROOT_HOST = [...SINGLE_ROOT, 'scripts/dev-hmr.mjs']
+const SINGLE_ROOT = ['.gitignore', 'README.md', 'AGENTS.md', ...DOCS, 'LICENSE', 'vitest.config.ts']
+const SINGLE_ROOT_HOST = [...SINGLE_ROOT]
 // ── workspace 布局（full）：根壳 + 项目共用脚本 ─────────────────────────────
 const WORKSPACE_ROOT = [
   '.gitignore', 'README.md', 'AGENTS.md', ...DOCS, 'LICENSE', 'pnpm-workspace.yaml', 'tsconfig.json', 'vitest.config.ts',
-  'scripts/lib/manifest-deps.mjs', 'scripts/sync-pack-docs.mjs', 'scripts/profile-add.mjs', 'scripts/dsh-ctl.mjs',
-  'scripts/dev-hmr.mjs', 'tsconfig.host.json', 'scripts/ensure-protocol.mjs',
+  'tsconfig.host.json', 'scripts/ensure-protocol.mjs',
 ]
 
 /** 插件包文件清单（single 落根，workspace 落 packages/<id>/；不含 package.json：
@@ -58,7 +57,7 @@ function expectedPluginFiles(type: PluginType): string[] {
     : ['tsdown.host.config.ts', 'tsdown.client.config.ts', 'tsdown.config.ts']
   const host = ['src/index.ts', 'src/config.ts']
   const client = ['src/client/index.tsx', 'tests/client-boundary.spec.ts']
-  const typert = ['tsconfig.typert.json', 'src/remote.ts', 'tests/protocol-vendor.spec.ts', 'tests/typert-face-install.spec.ts']
+  const typert = ['tsconfig.typert.json', 'tsconfig.types.json', 'src/remote.ts', 'src/contract.ts', 'src/types.ts', 'tests/protocol-vendor.spec.ts', 'tests/typert-face-install.spec.ts']
   if (type === 'host') return [...common, ...tsdown, ...host, 'tests/bundle-shape.spec.ts']
   if (type === 'client') return [...common, ...tsdown, 'src/index.ts', ...client, 'tests/bundle-shape.spec.ts']
   return [...common, ...tsdown, ...host, ...client, ...typert, 'tests/bundle-shape.spec.ts']
@@ -103,6 +102,8 @@ describe('模板矩阵（布局按形态走）', () => {
         const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
         expect(manifest.packageManager).toBe('pnpm@11.7.0')
         expect(manifest.dshVersion).toBe(DSH_VERSION) // 版本锚：dsh-ctl 版本门的对账源
+        // 0.6.0 起 dsh-ctl 包化：不再渲染 scripts/dsh-ctl.mjs 副本，改 devDependency + bin
+        expect(manifest.devDependencies['@dreamariner/dsh-ctl']).toBe(`^${DSH_CTL_VERSION}`)
 
         if (single) {
           // 根 = 插件包：名字就是包名，可发布（无 private），测试/类型检查本仓承载
@@ -112,16 +113,15 @@ describe('模板矩阵（布局按形态走）', () => {
             ? 'tsdown'
             : 'tsdown --config tsdown.host.config.ts && tsdown --config tsdown.client.config.ts')
           expect(manifest.scripts.prepare).toBe(manifest.scripts.build) // 根=包：构建即发布产物
+          expect(manifest.scripts.dev).toBe('dsh-ctl dev')
           expect(manifest.scripts.test).toBe('vitest run')
           expect(manifest.scripts.typecheck).toBe('tsc --noEmit -p tsconfig.json')
-          expect(manifest.scripts['dev:hmr']).toBe(type === 'host' ? 'node scripts/dev-hmr.mjs' : undefined)
-          expect(manifest.scripts['profile:add']).toBe('node scripts/profile-add.mjs')
-          expect(manifest.scripts['dsh:status']).toBe('node scripts/dsh-ctl.mjs status')
-          const ctl = readFileSync(join(dir, 'scripts/dsh-ctl.mjs'), 'utf8')
-          expect(ctl, '0.4.0：导出化（护栏测试可 import）').toContain('export {')
-          expect(ctl, '0.4.0：版本门入标准面').toContain('DSH_ALLOW_VERSION_MISMATCH')
-          expect(ctl, '0.4.0：在飞回合守卫（opt-in）入标准面').toContain('DSH_INFLIGHT_GUARD')
-          expect(ctl, '0.4.0：仓根 .env 自动加载').toContain('loadRepoEnv')
+          expect(manifest.scripts['dev:hmr']).toBe(type === 'host' ? 'dsh-ctl dev-hmr' : undefined)
+          expect(manifest.scripts['profile:add']).toBe('dsh-ctl profile-add')
+          expect(manifest.scripts['dsh:status']).toBe('dsh-ctl status')
+          expect(manifest.scripts['dsh:start']).toBe('dsh-ctl start')
+          expect(manifest.scripts['dsh:restart']).toBe('dsh-ctl restart')
+          expect(existsSync(join(dir, 'scripts/dsh-ctl.mjs')), '不再渲染 dsh-ctl 副本').toBe(false)
           expect(manifest.exports['.']).toBe('./lib/index.js')
           expect(manifest.files).toContain('README.md')
           expect(manifest.dsh.bundle.patch).toBe('./cordis.patch.yml')
@@ -135,7 +135,7 @@ describe('模板矩阵（布局按形态走）', () => {
           expect(ts).not.toContain('"extends"')
           expect(ts).toContain('"src/**/*.ts"')
           // tsdown 引用本仓 scripts（占位符已按布局替换）；client 构建不用 manifest 派生
-          if (type === 'host') expect(readFileSync(join(dir, 'tsdown.config.ts'), 'utf8')).toContain("from './scripts/lib/manifest-deps.mjs'")
+          if (type === 'host') expect(readFileSync(join(dir, 'tsdown.config.ts'), 'utf8')).toContain("from '@dreamariner/dsh-ctl/manifest-deps'")
           // README 是单包版：方式二走 package.json 的 profile:add 自定义指令（缺省 link 仓根，无 #path: 子目录形态）
           const readme = readFileSync(join(dir, 'README.md'), 'utf8')
           // gitignore 锚定：裸 lib/ 会任意深度匹配误伤 scripts/lib/ 共享模块
@@ -182,9 +182,12 @@ describe('模板矩阵（布局按形态走）', () => {
           const plugin = JSON.parse(readFileSync(join(dir, 'packages/dsh-demo/package.json'), 'utf8'))
           expect(plugin.name).toBe('@acme/dsh-demo')
           expect(plugin.private).toBeUndefined()
-          // full：build 按序两段（client 产物要内联 host 段当轮生成的 wire 契约）
-          expect(plugin.scripts.build).toBe('tsdown --config tsdown.host.config.ts && tsdown --config tsdown.client.config.ts')
-          expect(plugin.scripts.prepare).toBe('pnpm run build && node ../../scripts/sync-pack-docs.mjs')
+          // full：build 按序三段（client 产物要内联 host 段当轮生成的 wire 契约；
+          // 末段 tsc emit lib/types/**：typert.remote-client.d.ts 从 ./types 子路径
+          // import 边界类型，缺了 = remote-client 契约的类型链断裂）
+          expect(plugin.scripts.build).toBe('tsdown --config tsdown.host.config.ts && tsdown --config tsdown.client.config.ts && tsc -p tsconfig.types.json')
+          expect(plugin.scripts.prepare).toBe('pnpm run build && dsh-ctl sync-pack-docs')
+          expect(plugin.scripts.dev).toBe('dsh-ctl dev') // watch lanes + types + prune 走标准件
           expect(plugin.scripts.test).toBeUndefined() // 测试由根壳承载
           expect(plugin.files).toContain('README.md')
           expect(plugin.dsh.bundle.patch).toBe('./cordis.patch.yml')
@@ -193,12 +196,21 @@ describe('模板矩阵（布局按形态走）', () => {
           expect(plugin.peerDependencies['@deepseek-ai/dsh-typert-protocol']).toBe('>=0.2.2-rc.5 <0.3.0-0')
           expect(plugin.devDependencies['@deepseek-ai/dsh-typert-protocol']).toBe('0.2.2-rc.5')
           expect(plugin.devDependencies['@deepseek-ai/dsh-typert-generator']).toBe('0.2.2-rc.5')
+          expect(plugin.devDependencies['@dreamariner/dsh-ctl']).toBe(`^${DSH_CTL_VERSION}`) // 工具面（prepare 的 dsh-sync-pack-docs）
           expect((plugin.exports['./typert'] as { default: string }).default).toBe('./lib/typert.host.js')
           expect((plugin.exports['./remote'] as { default: string }).default).toBe('./lib/typert.remote-client.js')
+          expect(plugin.exports['./types']).toEqual({ types: './lib/types/types.d.ts', default: './lib/types.js' })
+          expect(readFileSync(join(dir, 'packages/dsh-demo/tsconfig.types.json'), 'utf8')).toContain('lib/types')
           expect(plugin.dependencies.zod).toBe('^4.6.6')
           expect(readFileSync(join(dir, 'scripts/ensure-protocol.mjs'), 'utf8')).toContain('packages/protocol')
-          expect(readFileSync(join(dir, 'scripts/profile-add.mjs'), 'utf8')).toContain("const NAME = '@acme/dsh-demo'")
-          expect(readFileSync(join(dir, 'scripts/profile-add.mjs'), 'utf8')).toContain("SELF_SUFFIX = '/packages/dsh-demo'")
+          // 0.6.0：工具面全部包化，profile-add / dev-hmr / sync-pack-docs / manifest-deps 不再渲染
+          expect(existsSync(join(dir, 'scripts/profile-add.mjs'))).toBe(false)
+          expect(existsSync(join(dir, 'scripts/dev-hmr.mjs'))).toBe(false)
+          expect(existsSync(join(dir, 'scripts/sync-pack-docs.mjs'))).toBe(false)
+          expect(existsSync(join(dir, 'scripts/lib'))).toBe(false)
+          expect(manifest.scripts['profile:add']).toBe('dsh-ctl profile-add')
+          expect(manifest.scripts['dev:hmr']).toBe('dsh-ctl dev-hmr')
+          expect(manifest.scripts.dev).toBe('dsh-ctl dev')
           expect(readFileSync(join(dir, 'tsconfig.host.json'), 'utf8')).toContain('packages/protocol/src/index.ts')
           expect(readFileSync(join(dir, 'packages/dsh-demo/tsconfig.typert.json'), 'utf8')).toContain('extends')
           expect(readFileSync(join(dir, 'README.md'), 'utf8')).toContain('typert：client 与 host 的类型化 RPC')
@@ -221,13 +233,11 @@ describe('模板矩阵（布局按形态走）', () => {
     expect((full.plugin!.devDependencies as Record<string, string>)['@deepseek-ai/dsh-typert-generator']).toBe('0.2.2-rc.5')
   })
 
-  it('substitutions 布局感知（__PLUGIN_REL__ / __MANIFEST_DEPS_REL__）', () => {
+  it('substitutions 布局感知（__PLUGIN_REL__；工具面占位符已随包化退役）', () => {
     const subFull = substitutionsOf(fakeOpts('full'))
     expect(subFull.__PLUGIN_REL__).toBe('packages/dsh-demo')
-    expect(subFull.__MANIFEST_DEPS_REL__).toBe('../../scripts/lib/manifest-deps.mjs')
     const subHost = substitutionsOf(fakeOpts('host'))
     expect(subHost.__PLUGIN_REL__).toBe('.')
-    expect(subHost.__MANIFEST_DEPS_REL__).toBe('./scripts/lib/manifest-deps.mjs')
     expect(subHost.__PASCAL_NAME__).toBe('Demo')
     expect(subHost.__SERVICE_KEY__).toBe('demo')
   })
@@ -493,12 +503,12 @@ describe('add 路径占位符按 workspace 取值（回归：护栏 spec 找对 
     }
   })
 
-  it('追加 host：tsdown 配置引用 ../../scripts（single 值会让 pnpm -r build 断链）', () => {
+  it('追加 host：tsdown 配置引用工具面包（manifest-deps 子路径导出）', () => {
     const dir = mkdtempSync(join(tmpdir(), 'create-dsh-plugin-test-add-sub-host-'))
     try {
       renderPluginPackage(fakeOpts('host', { command: 'add', packageName: '@acme/dsh-host2', pluginId: 'dsh-host2', targetDir: dir }))
       expect(readFileSync(join(dir, 'packages/dsh-host2/tsdown.config.ts'), 'utf8'))
-        .toContain('../../scripts/lib/manifest-deps.mjs')
+        .toContain("from '@dreamariner/dsh-ctl/manifest-deps'")
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -506,7 +516,25 @@ describe('add 路径占位符按 workspace 取值（回归：护栏 spec 找对 
 
   it('create 路径默认推导不变：single 仓占位符仍是根形态', () => {
     expect(substitutionsOf(fakeOpts('host')).__PLUGIN_REL__).toBe('.')
-    expect(substitutionsOf(fakeOpts('host')).__SELF_LINK_SUFFIX__).toBe('')
     expect(substitutionsOf(fakeOpts('full')).__PLUGIN_REL__).toBe('packages/dsh-demo')
+  })
+})
+
+describe('dsh-ctl 包版本锚（0.6.0 包化，锁步版本）', () => {
+  it('锁步：根 package.json = DSH_CTL_VERSION = packages/dsh-ctl/package.json 三处同号', () => {
+    const root = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+    const pkg = JSON.parse(readFileSync(new URL('../packages/dsh-ctl/package.json', import.meta.url), 'utf8'))
+    expect(DSH_CTL_VERSION, 'src/manifest.ts 的 DSH_CTL_VERSION 必须与 ctl 包版本同步').toBe(pkg.version)
+    expect(root.version, 'ctl 与脚手架锁步（永远同号）：发布时三处一起改').toBe(pkg.version)
+  })
+
+  it('ctl 包是零依赖单文件（红线：不得引入 dependencies）', () => {
+    const pkg = JSON.parse(readFileSync(new URL('../packages/dsh-ctl/package.json', import.meta.url), 'utf8'))
+    expect(pkg.dependencies, 'dsh-ctl 红线：零依赖（只用 node 内置模块）').toBeUndefined()
+    expect(pkg.bin, '工具面已并入 dsh-ctl 子命令（独立 bin 退役，实现文件仍在 files 里）').toEqual({
+      'dsh-ctl': 'cli.mjs',
+    })
+    expect(pkg.dependencies, 'dependencies 恒空；devDependencies 仅测试用（js-yaml）').toBeUndefined()
+    expect(existsSync(new URL('../packages/dsh-ctl/cli.mjs', import.meta.url))).toBe(true)
   })
 })

@@ -1,7 +1,7 @@
 import { defineConfig } from 'tsdown'
 import { fileURLToPath } from 'node:url'
-// 项目共用脚本住根 scripts/（一仓一份，add 插件不复制）
-import { hostDeps, readManifest } from '__MANIFEST_DEPS_REL__'
+// 依赖策略单一来源（@dreamariner/dsh-ctl 的子路径导出，随 devDependency 版本化）
+import { hostDeps, readManifest } from '@dreamariner/dsh-ctl/manifest-deps'
 
 // host 段构建（tsdown.host.config.ts）：src/index.ts → lib/index.js（ESM，宿主进程装载）。
 //

@@ -1,8 +1,8 @@
 import { typertPlugin } from '@deepseek-ai/dsh-typert-generator/tsdown'
 import { defineConfig } from 'tsdown'
 import { fileURLToPath } from 'node:url'
-// 项目共用脚本住根 scripts/（一仓一份，add 插件不复制）
-import { hostDeps, readManifest } from '../../scripts/lib/manifest-deps.mjs'
+// 依赖策略单一来源（@dreamariner/dsh-ctl 的子路径导出，随 devDependency 版本化）
+import { hostDeps, readManifest } from '@dreamariner/dsh-ctl/manifest-deps'
 
 // host 段构建（tsdown.host.config.ts）：src/index.ts → lib/index.js（ESM，宿主进程装载）。
 // typertPlugin 在这一步生成 lib/typert.host.*（wire codec）与 lib/typert.remote-client.*
@@ -22,7 +22,9 @@ import { hostDeps, readManifest } from '../../scripts/lib/manifest-deps.mjs'
 const manifest = readManifest(fileURLToPath(new URL('.', import.meta.url)))
 
 export default defineConfig({
-  entry: ['src/index.ts'],
+  // src/types.ts 一并 entry：出 lib/types.js 空壳（exports['./types'] 的 default；
+  // 该文件只有 export type，运行期零副作用），类型产物由 build 的 tsc 段 emit
+  entry: ['src/index.ts', 'src/types.ts'],
   format: 'esm',
   platform: 'node',
   outDir: 'lib',

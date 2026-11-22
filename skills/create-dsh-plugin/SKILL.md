@@ -83,7 +83,7 @@ pnpm profile:add --npm     # 发布后：从 npm 装
 ```
 
 - desktop profile 由 Electron 应用专属管理，`dsh plugin add` 的官方 reconcile 触达不到，所以脚本自带全套动作
-- 装完**重启实例一次**生效；不出现就查 `plugin.log`
+- 装完**重启实例一次**生效（`pnpm dsh:restart`；agent 在回合内触发时一律走 `pnpm dsh:restart --detached`，回合外托管）；不出现就查 `plugin.log`
 - headless 场景（非 desktop profile）：`dsh plugin --profile <name> add <npm 包名>`
 
 ## 红线与坑
@@ -92,7 +92,7 @@ pnpm profile:add --npm     # 发布后：从 npm 装
 - **发布面无 src**：`files` 与 `exports` 不带源码是收口后的口径（0.1.0 生成的仓带 src，升级后手动收一次）
 - **DSH 版本锚 `0.2.2-rc.5`**：peer 范围与 engines 锚在此，升级 DSH 时同步
 - **typert 纪律（full）**：face 方法只声明在 `src/remote.ts`；协议包 devDep 必须裸精确版本（放宽会让 vendor 副本成为合法候选）；zod 必须留在 dependencies（生成产物 import 它）；client 半边勿把协议包加进 `EXTERNALS`（内联是唯一可行形态，依据见生成项目 `tsdown.client.config.ts` 注释；2026-11-18 修正，0.5.0 之前模板 README 的「加进 EXTERNALS」指引是错的）
-- **构建顺序（full，0.5.0 起）**：build 按序跑两段（`tsdown --config tsdown.host.config.ts && tsdown --config tsdown.client.config.ts`）：client 产物要内联 host 段当轮生成的 wire 契约，并行跑 = 内联上一轮旧契约；`tsdown.config.ts` 只给 `pnpm dev` 用。0.5.0 之前生成的仓是单配置并行（0.4.x 未发布到 npm，形态同 0.3.2 及更早），按此拆分
+- **构建顺序（full，0.5.0 起；0.6.0 起三段）**：build 按序跑（`tsdown --config tsdown.host.config.ts && tsdown --config tsdown.client.config.ts && tsc -p tsconfig.types.json`）：client 产物要内联 host 段当轮生成的 wire 契约，并行跑 = 内联上一轮旧契约；末段 tsc 发射 `lib/types/**`（`./types` 子路径的 d.ts，typert.remote-client 契约从这里 import 边界类型）；`tsdown.config.ts` 只给 `pnpm dev` 用（dev 编排 = `dsh-ctl dev`：watch lanes + types + 删源清陈旧产物）。0.5.0 之前生成的仓是单配置并行（0.4.x 未发布到 npm，形态同 0.3.2 及更早），按此拆分
 - **行文不用破折号「——」**（zero 知识库行文规范）
 
 ## 参考

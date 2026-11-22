@@ -44,15 +44,18 @@ profile `package.json` 的 `dsh.profile.bundles`（DSH 只认这份名单，裸 
 
 ```sh
 pnpm dsh:status     # 实例在跑与否 + 访问地址
-pnpm dsh:start      # 启动实例（启动前构建门：构建失败阻断启动）
-pnpm dsh:restart    # 优雅停止后重启（默认后台）
+pnpm dsh:start      # 启动实例（构建门新鲜度驱动：产物缺失或比 src/ 旧才 build；就绪后查本插件装载）
+pnpm dsh:restart    # 五步重启：守卫 → 停 → 新鲜度构建 → 起 → 装载探针（默认后台）
+pnpm dsh:restart --detached   # agent 委托重启（回合外托管进程，等安静后执行）
 pnpm dsh:stop       # 优雅停止
 pnpm dsh:probe      # 连实例验证本插件装载且 active
 ```
 
 纪律：实例固定经 `dsh:start` 启动（脚本给打包版带 `--inspect` 并等就绪）；Dock 直启的
-实例没有 inspector，stop / restart 管不了。环境变量：`DSH_HOME` / `DSH_PROFILE` /
-`DSH_LOG` / `DSH_DESKTOP_APP` / `DSH_DESKTOP_FORM`（=dev 需 `DSH_CHECKOUT`）。
+实例没有 inspector，stop / restart 管不了。agent 在回合内直接 restart 会自杀（DSH 退出
+清理按进程组收割工具子进程），一律走 `dsh:restart --detached`（回合外托管）。环境变量：
+`DSH_HOME` / `DSH_PROFILE` / `DSH_LOG` / `DSH_DESKTOP_APP` / `DSH_DESKTOP_FORM`（=dev 需
+`DSH_CHECKOUT`）。
 
 ⚠ 这组命令走主进程 inspector 通道（全局 `WebSocket`）→ 要 **node ≥ 22**；node 20 上
 `dsh:status` / `dsh:start` 会直接报「需 node ≥ 22」。其余命令 node ≥ 20 即可。
@@ -64,22 +67,28 @@ pnpm dsh:probe      # 连实例验证本插件装载且 active
 
 ```sh
 pnpm install
-pnpm dev           # watch 构建全部插件包：保存即重建 lib/
+pnpm dev           # watch 编排（dsh-ctl dev）：保存即重建 lib/（含 types 段），删源文件自动清陈旧产物
 <!--#if host|full-->pnpm dev:hmr       # host 半边热重载接线（见下）
 <!--#endif-->pnpm test          # vitest run（根配置通配 packages/*/tests/）
 pnpm typecheck     # tsc --noEmit（根 tsconfig 通配全部插件包）
 pnpm build         # 单次构建（pnpm -r build）
 ```
 
-- **pnpm dev**：watch 重建各包 `lib/index.js`（host 半边）与 `lib/client.js`（client 半边，若有）。
+- **pnpm dev**：watch 编排（`dsh-ctl dev`）。每包两路 lane：`tsdown --watch`（组合配置，
+  host + client 两段）与 `tsc --watch`（types 工程，若有 `tsconfig.types.json`）；
+  输出带 `[包:段]` 前缀，单路退出即整体收手。**删源文件自动清理陈旧产物**：
+  轮询检测删除 → 该包完整重建 → 删掉重建期间没被重写的产物（chunk 名带内容哈希，
+  按文件名猜会误伤；构建失败不清理）。`--only <包名>` 只看某包，`--no-prune` 关清理。
 <!--#if full-->
-- **pnpm build（full 按序两段）**：`tsdown --config tsdown.host.config.ts && tsdown
-  --config tsdown.client.config.ts`。client 产物要内联 host 段**当轮**生成的 wire 契约，
-  并行跑 = 内联上一轮旧契约（改动 `src/remote.ts` 后尤其如此）。`tsdown.config.ts` 是
-  dev watch 组合，两段并行，交付构建勿用它。
+- **pnpm build（full 按序三段）**：`tsdown --config tsdown.host.config.ts && tsdown
+  --config tsdown.client.config.ts && tsc -p tsconfig.types.json`。client 产物要内联
+  host 段**当轮**生成的 wire 契约，并行跑 = 内联上一轮旧契约（改动 `src/remote.ts` 后
+  尤其如此）；末段 tsc 发射 `lib/types/**`（`./types` 子路径的 d.ts，remote-client
+  契约从这里 import 边界类型）。`tsdown.config.ts` 是 dev watch 组合，两段并行，
+  交付构建勿用它。
 <!--#endif-->
 <!--#if host|full-->
-- **pnpm dev:hmr**：项目级接线（`scripts/dev-hmr.mjs` 一份），把**全部插件包**的
+- **pnpm dev:hmr**：项目级接线（`@dreamariner/dsh-ctl` 的 bin），把**全部插件包**的
   `lib/` 注册进本机 home patch（`$DSH_HOME/cordis.patch.yml`）的 hmr watch 根；
   add 新插件后重跑一次即可。**注册后需重启实例一次**，之后的 host 半边改动随
   `pnpm dev` 重建即时热重载（免重启、PID 不变）。`--remove` 注销本仓全部注册。
@@ -114,12 +123,9 @@ pnpm --filter __PACKAGE_NAME__ publish   # prepare 自动构建 lib/ 再打包�
 ## 结构
 
 ```
-scripts/             项目共用脚本（一仓一份，add 插件不复制）
-<!--#if host|full-->  dev-hmr.mjs          项目级 hmr 接线（注册全部插件包 lib/）
-<!--#endif-->        lib/manifest-deps.mjs  依赖策略单一来源（不变式 I1/I2，tsdown 配置引用）
-                     sync-pack-docs.mjs   发布前把仓根 README / LICENSE 同步进包目录
-<!--#if full-->      ensure-protocol.mjs  仓根 preinstall 硬守卫（协议声明源缺失即 fail）
-<!--#endif-->packages/__PLUGIN_ID__/
+scripts/             <!--#if full-->preinstall 硬守卫（ensure-protocol：协议声明源缺失即 fail）
+<!--#endif-->其余工具面走 @dreamariner/dsh-ctl 的 bin（实例管理 / profile 安装 / hmr 接线 / 包文档同步）
+packages/__PLUGIN_ID__/
 src/index.ts        宿主半边入口（apply + inject + Config）
 <!--#if host|full-->src/config.ts       配置 schema（schemastery，peer 共享宿主实例）
 <!--#endif--><!--#if full-->src/remote.ts      Typert Remote 契约（codegen 单一来源，标准装饰器）
