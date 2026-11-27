@@ -29,7 +29,10 @@ export default defineConfig({
   target: 'es2022',
   fixedExtension: false,
   dts: false,
-  sourcemap: true,
+  // sourcemap 必须关：files 白名单收的是 lib 整个目录，map 里的 sourcesContent 会把
+  // src/**/*.tsx 连同内联进来的依赖全文打进 npm 包，等于源码外泄。
+  // 需要本地调试时临时改 true，别提交、别发版。
+  sourcemap: false,
   deps: {
     neverBundle: EXTERNALS,
     alwaysBundle: (specifier: string) => !EXTERNALS.includes(specifier),

@@ -159,7 +159,11 @@ describe('模板矩阵（布局按形态走）', () => {
             expect(manifest.dsh.client.platform).toBe('web')
             expect(manifest.exports['./client']).toBe('./lib/client.js')
             expect(manifest.devDependencies['react']).toBeTypeOf('string')
-            expect(readFileSync(join(dir, 'tsdown.client.config.ts'), 'utf8')).toContain('EXTERNALS')
+            const clientCfg = readFileSync(join(dir, 'tsdown.client.config.ts'), 'utf8')
+            expect(clientCfg).toContain('EXTERNALS')
+            // 发布面不含 src：关掉 sourcemap，否则 map 的 sourcesContent 会把源码
+            // （以及内联依赖）打进 npm 包。2026-11-27 实测两个存量仓的 map 达 1.3MB / 4.3MB。
+            expect(clientCfg).toMatch(/sourcemap:\s*false/)
             // client 形态的宿主壳也要真构建出来（manifest main / exports['.'] 指向它）
             expect(readFileSync(join(dir, 'tsdown.host.config.ts'), 'utf8')).toContain('hostDeps')
             expect(readFileSync(join(dir, 'tsdown.config.ts'), 'utf8')).toContain('tsdown.host.config.ts')
@@ -176,7 +180,10 @@ describe('模板矩阵（布局按形态走）', () => {
           expect(readFileSync(join(dir, 'vitest.config.ts'), 'utf8')).toContain("include: ['packages/*/tests/**/*.spec.ts']")
           expect(readFileSync(join(dir, 'tsconfig.json'), 'utf8')).toContain('"exclude": ["packages/protocol"]')
           expect(readFileSync(join(dir, 'packages/dsh-demo/tsdown.host.config.ts'), 'utf8')).toContain('typertPlugin')
-          expect(readFileSync(join(dir, 'packages/dsh-demo/tsdown.client.config.ts'), 'utf8')).toContain('EXTERNALS')
+          const wsClientCfg = readFileSync(join(dir, 'packages/dsh-demo/tsdown.client.config.ts'), 'utf8')
+          expect(wsClientCfg).toContain('EXTERNALS')
+          // 同上：client 段不得开 sourcemap（发布面不含 src）
+          expect(wsClientCfg).toMatch(/sourcemap:\s*false/)
           expect(readFileSync(join(dir, 'packages/dsh-demo/tsdown.config.ts'), 'utf8')).toContain('并行跑')
 
           const plugin = JSON.parse(readFileSync(join(dir, 'packages/dsh-demo/package.json'), 'utf8'))
