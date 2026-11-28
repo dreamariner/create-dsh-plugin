@@ -3,6 +3,33 @@
 本包所有显著变更记录于此。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)；
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)（0.x 阶段 minor 允许破坏性变更）。
 
+## [0.7.0] - 2026-11-28
+
+### 修复：Windows 上实例管理与工具面全线不可用
+
+- **外部工具启动改走 execa（新增 `run-tool.mjs`）**：Windows 的 PATH 上是 `pnpm.cmd`，
+  Node 20.12 / 18.20.2 起不能直接 spawn（CVE-2024-27980），旧的 `spawnSync('pnpm')`
+  只会拿到 ENOENT / 无输出的 ELIFECYCLE → profile-add 的装前构建与装包、`start` 的
+  构建门全部静默失败。execa 负责 PATHEXT 解析、shebang、cmd.exe 包装与参数转义，
+  并提供 `killDescendants`（Windows = `taskkill /T /F`）。
+- **平台差异收口到新增 `platform.mjs`**：应用默认路径（macOS `/Applications` /
+  Windows `%LOCALAPPDATA%\\Programs\\DeepSeek Harness`）、版本门（macOS PlistBuddy /
+  Windows 解析 `resources\\app.asar` 里的 package.json）、进程表（`ps` /
+  `Get-CimInstance Win32_Process`）、杀进程树（SIGKILL / `taskkill /T /F`）。
+  Linux 无桌面发行版：实例管理显式报错并指路 `DSH_DESKTOP_FORM=dev`。
+- **退出路径不再直接 `process.exit`**：Windows 上 fetch 之后立即退出会撞 libuv 断言
+  （0xC0000409，3 个以上套接字句柄必现）。改为抛哨兵 + 顶层设 `process.exitCode`，
+  让事件循环自然排空；同时取消所有未读的 fetch 响应体（`res.body?.cancel()`）。
+- **dev 的 bin 解析按 PATHEXT 优先 `.exe` / `.cmd`**：不再落到 `.bin` 里的无扩展名
+  sh 脚本；watcher 经 execa 启动并带 `killDescendants`，退出不留孤儿。
+- **dev 陈旧产物清单分隔符统一为 `/`**（Windows 之前输出 `\`，日志与断言跨平台不一致）。
+
+### 变更
+
+- **「零依赖」红线撤回**（0.6.0 误写）：运行期依赖白名单 = `execa`（跨平台启动）+
+  `js-yaml`（patch 解析，不再从宿主仓借用）。
+- node 下限 `>=20` → `>=24.9`（对齐 DSH 宿主；execa 10 自身要求 ≥22）。
+
 ## [0.6.0] - 2026-11-22
 
 > 首个发行版（**锁步版本**：与脚手架永远同号，发布时根 package.json / src/manifest.ts

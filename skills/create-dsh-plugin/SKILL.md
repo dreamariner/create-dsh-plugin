@@ -16,16 +16,13 @@ description: DeepSeek Harness（DSH）插件脚手架使用技能。当用户要
 
 ## 前置条件
 
-- **node 版本分三层，别混**：
-  - **生成项目的开发环境：node ≥ 24.9**（与 DSH 宿主对齐）。DSH 官方
-    `engines.node: >=24.9.0`，自 0.2.1-rc.2 起不再支持 Node 22；插件作者要在本机跑
-    DSH 验插件 → 实际门槛就是这个。本仓工具链自身（vitest 5 / tsdown 0.22）只要
-    ≥ 22.18，被 24.9 盖住
-  - 跑已发布的脚手架本体（`npx @dreamariner/create-dsh-plugin`）：node ≥ 20 够（包自身
-    `engines.node: >=20`，运行期只用 `import.meta.url` 这类老 API）
-  - **实例管理命令**（`pnpm dsh:*`）：走主进程 inspector 通道，用全局 `WebSocket`
-    （node 20 没有）→ 要 node ≥ 22，被 24.9 盖住
-- pnpm（生成项目由 `packageManager` 钉版）
+- **node ≥ 24.9（统一门槛，不再分层记）**：生成项目的开发环境、脚手架本体
+  （0.7.0 起 `engines.node: >=24.9`）、实例管理命令同一门槛。DSH 官方
+  `engines.node: >=24.9.0`，自 0.2.1-rc.2 起不再支持 Node 22；插件作者要在本机跑
+  DSH 验插件 → 实际门槛就是这个。本仓工具链（vitest 5 / tsdown 0.22）与
+  dsh-ctl 的 execa 10（自身要求 ≥22）都被 24.9 盖住
+- pnpm（生成项目由 `packageManager` 钉版；Windows 上 dsh-ctl 经 execa 调 `pnpm.cmd`，
+  可用 `--pnpm <路径>` 或 `DSH_PNPM` 覆盖）
 - 运行方式：`npx @dreamariner/create-dsh-plugin`（npm 已发布）；本仓开发态用 `pnpm dlx <本仓路径>` 或直接 `node lib/index.js`
 
 ## 第一步：形态选型（唯一需要动脑的决策）
@@ -93,6 +90,10 @@ pnpm profile:add --npm     # 发布后：从 npm 装
 - **DSH 版本锚 `0.2.2-rc.5`**：peer 范围与 engines 锚在此，升级 DSH 时同步
 - **typert 纪律（full）**：face 方法只声明在 `src/remote.ts`；协议包 devDep 必须裸精确版本（放宽会让 vendor 副本成为合法候选）；zod 必须留在 dependencies（生成产物 import 它）；client 半边勿把协议包加进 `EXTERNALS`（内联是唯一可行形态，依据见生成项目 `tsdown.client.config.ts` 注释；2026-11-18 修正，0.5.0 之前模板 README 的「加进 EXTERNALS」指引是错的）
 - **构建顺序（full，0.5.0 起；0.6.0 起三段）**：build 按序跑（`tsdown --config tsdown.host.config.ts && tsdown --config tsdown.client.config.ts && tsc -p tsconfig.types.json`）：client 产物要内联 host 段当轮生成的 wire 契约，并行跑 = 内联上一轮旧契约；末段 tsc 发射 `lib/types/**`（`./types` 子路径的 d.ts，typert.remote-client 契约从这里 import 边界类型）；`tsdown.config.ts` 只给 `pnpm dev` 用（dev 编排 = `dsh-ctl dev`：watch lanes + types + 删源清陈旧产物）。0.5.0 之前生成的仓是单配置并行（0.4.x 未发布到 npm，形态同 0.3.2 及更早），按此拆分
+- **跨平台**：macOS 与 Windows 都支持（实例管理 / 工具面全量）。Linux 只有工具面
+  （profile-add / dev / dev-hmr / sync-pack-docs），实例管理无 DSH Desktop 发行版会显式
+  报错。平台差异收口在 dsh-ctl 的 `platform.mjs` / `run-tool.mjs`，不要在手写脚本里
+  按 `process.platform` 分叉
 - **行文不用破折号「——」**（zero 知识库行文规范）
 
 ## 参考

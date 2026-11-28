@@ -19,7 +19,8 @@
 // **教训 3 · 兜底强杀只能杀自己的实例。** 宽模式（命令行含 Harness 就算）会误杀机器上
 // 别的 DSH 实例。→ 兜底按**属主圈定**：host 进程命令行带本实例 profile 路径 +
 // `dsh-desktop-host`，Electron 主进程由 host 的 ppid 反推（/Harness/i 兼容官方打包版
-// 与 dev 形态两种宿主命令行）。
+// 与 dev 形态两种宿主命令行）。进程表与杀进程按平台收口：POSIX 用 `ps` + SIGKILL，
+// Windows 用 `Get-CimInstance` + `taskkill /T /F`（见 platform.mjs）。
 //
 // **教训 4 · 该重建时构建失败必须阻断。** lib/ 出库后没有旧产物可跑：该重建而没重建
 // （或重建失败继续启动）= 插件按包名解析 lib/index.js 失败 = 插件凭空消失
@@ -32,9 +33,19 @@
 //
 // ## 包形态（0.6.0 起以 @dreamariner/dsh-ctl 独立发行）
 //
-//   零依赖单文件（只用 node 内置模块），isMain 双形态：CLI 直跑 + API 可 import（护栏测试）。
-//   仓库侧只留 devDependency + package.json scripts（`dsh-ctl <子命令>`，pnpm 自动链 bin），
-//   不再有本地副本。两件原本由脚手架模板占位符决定的事改为**运行时发现**：
+//   isMain 双形态：CLI 直跑 + API 可 import（护栏测试）。仓库侧只留 devDependency +
+//   package.json scripts（`dsh-ctl <子命令>`，pnpm 自动链 bin），不再有本地副本。
+//
+//   **依赖纪律**（0.7.0 起；0.6.0 误写的「零依赖」红线已撤回）：运行期依赖只允许
+//   execa（跨平台启动外部工具，见 run-tool.mjs）与 js-yaml（bundle patch / home
+//   patch 解析）；Node ≥ 24.9（对齐 DSH 宿主；execa 10 自身要求 ≥22）。
+//
+//   **平台支持（0.7.0 起）**：macOS 与 Windows 一等公民，平台差异全部收口在
+//   platform.mjs（应用默认路径 / 版本来源 / 进程表 / 杀进程树）。Linux 没有 DSH
+//   Desktop 发行版，实例管理显式报错，工具面子命令（profile-add / dev / dev-hmr /
+//   sync-pack-docs）不受影响。
+//
+//   两件原本由脚手架模板占位符决定的事改为**运行时发现**：
 //   · 仓库根：`--root` > `DSH_ROOT` > 从 cwd 向上找带 `dshVersion` / `dsh` 字段的 manifest
 //     （pnpm scripts 固定在 manifest 目录执行，主路径 cwd 即根）；仓根 .env 语义不变
 //     （真实环境变量 > .env > 默认值）。
@@ -49,7 +60,7 @@
 //      （地址陈旧 / 实例非本脚本启动）回退转录本扫描（$DSH_HOME/sessions/ 下 2 小时内
 //      活跃会话的未配对 turn）；实例没在跑直接放行。有在飞回合 = 重启会切断它的现场。
 //      --wait-quiet N（或 DSH_WAIT_QUIET）把拦改等：每 3 秒复评直到安静或超时（超时拦下）。
-//   ② 优雅停止：inspector 覆盖确认框 + app.quit()（教训 1），兜底属主圈定 SIGKILL（教训 3）。
+//   ② 优雅停止：inspector 覆盖确认框 + app.quit()（教训 1），兜底属主圈定杀进程树（教训 3）。
 //   ③ 构建门（新鲜度驱动）：产物 lib/index.js 缺失或比 src/ 最新 mtime 旧才 build
 //      （只核有 build 脚本的包；protocol 这类 ./src/* 源码透传 vendor 没有 lib，不参与。
 //      pnpm dev 的 watch 重建会刷新产物 mtime，watch 常驻时天然跳过）；构建失败阻断
@@ -82,7 +93,7 @@
 //   dsh-ctl restart --detached
 //                         agent 委托重启（回合外托管，等安静默认 120 秒；见上节）
 //   dsh-ctl stop [--wait-quiet N]
-//                         优雅停止（inspector → 兜底属主圈定 SIGKILL；过 ① 门）
+//                         优雅停止（inspector → 兜底属主圈定杀进程树；过 ① 门）
 //   dsh-ctl probe [--all] 连接实例并验证探针目标全部装载（pluginInventory/list → fiberPhase）
 //   dsh-ctl record --pid N --url URL --mode M
 //                         外部注入启动状态（wrapper 型启动脚本用：shell 层自己 spawn
@@ -92,11 +103,13 @@
 //
 //   DSH_HOME                        实例 home（默认 ~/.dsh）
 //   DSH_PROFILE                     实例 profile 名（默认 desktop；属主圈定与探针用）
+//   DSH_PNPM                        pnpm 可执行文件覆盖（默认 PATH 上的 pnpm；构建门与 profile-add 用）
 //   DSH_LOG                         实例日志（默认 $DSH_HOME/logs/dsh-desktop.log）
 //   DSH_ROOT                        仓库根（默认从 cwd 向上发现；--root 可覆盖）
 //   DSH_PLUGIN_NAME                 探针目标（逗号分隔；--plugin 可重复参数优先）
 //   DSH_DESKTOP_MAIN_INSPECT_PORT   主进程 inspector 端口（默认 9229）
-//   DSH_DESKTOP_APP                 官方打包版 .app 路径（默认 /Applications/DeepSeek Harness.app）
+//   DSH_DESKTOP_APP                 官方打包版路径（macOS 默认 /Applications/DeepSeek Harness.app；
+//                                   Windows 默认 %LOCALAPPDATA%\Programs\DeepSeek Harness\DeepSeek Harness.exe）
 //   DSH_DESKTOP_FORM                official（默认）| dev（DSH_CHECKOUT 源码形态）
 //   DSH_CHECKOUT                    dev 形态的 DSH 源码 checkout 路径（显式指定，无默认推导）
 //   DSH_SKIP_BUILD=1                跳过构建门（产物新鲜度自负；dev 形态另兼作跳过 DSH 全量构建，
@@ -113,15 +126,17 @@
 //   0 = 成功；1 = 用法错 / 操作失败 / 门拦下（守卫与等安静超时含在内）；3 = status 时实例没在跑；
 //   4 = 插件已装载但非 active；5 = 插件未出现在实例的插件清单里。
 //
-// ⚠ 纪律：实例必须固定经本工具（dsh-ctl start）启动。Dock 直启的实例没有 inspector，
-//   stop / restart / 双开守卫都管不了它。agent 重启一律走 `restart --detached`
+// ⚠ 纪律：实例必须固定经本工具（dsh-ctl start）启动。Dock / 开始菜单直启的实例没有
+//   inspector，stop / restart / 双开守卫都管不了它。agent 重启一律走 `restart --detached`
 //   （回合内直接 restart 会自杀，见上节）。
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import { join, relative, resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import yamlModule from 'js-yaml'
+import { pnpmCommand, runTool, runToolSync } from './run-tool.mjs'
+import { appVersion, desktopApp as resolveDesktopApp, killTree, launchCommand, listProcesses } from './platform.mjs'
 // 工具面子命令实现（环形导入安全：三个文件对本模块只引函数声明，提升语义保证
 // cli.mjs 体执行时绑定已就绪；三个文件的顶层只留声明，副作用全在 main() 里，
 // import 不会误执行）。
@@ -138,8 +153,17 @@ const argOf = (name, dflt) => { const i = rest.indexOf(name); return i >= 0 && r
 const collectArgs = (name) => { const out = []; for (let i = 0; i < rest.length; i++) { if (rest[i] === name && rest[i + 1] !== undefined) { out.push(rest[i + 1]); i++ } } return out }
 /** --wait-quiet N > DSH_WAIT_QUIET > dflt；NaN/负数归 0（立即拦下）。 */
 const waitQuietOf = (dflt) => Math.max(0, Number(argOf('--wait-quiet', undefined) ?? process.env.DSH_WAIT_QUIET ?? dflt) || 0)
-const fail = (msg) => { console.error(`[dsh-ctl] ✗ ${msg}`); process.exit(1) }
-const usage = () => fail(`未知命令：${cmd ?? '（缺）'}。可用：status [--json] | url | start [前台|后台] | restart [前台|后台] [--detached] [--wait-quiet N] | stop [--wait-quiet N] | probe [--all] | record --pid N --url URL --mode M | profile-add [profile目录] [--npm] [--remove] | dev-hmr [--remove] | sync-pack-docs [包目录] | dev [--only 名字] [--typecheck] [--no-prune]；全部子命令支持 --plugin <包名> 与 --root <目录>`)
+/** 统一退出：**不直接调用 process.exit**。
+ *  Windows 上，fetch 之后立刻 process.exit 会在套接字句柄尚未关闭时撞 libuv 断言
+ *  （0xC0000409 STATUS_STACK_BUFFER_OVERRUN，实测 3 个以上请求必现；fetch 的 body
+ *  不取消也一样）。改成抛哨兵、顶层设 process.exitCode，让事件循环自然排空
+ *  （实测 200ms 内退出，退出码正确）。工具面子命令（无网络）仍可直接 exit。 */
+class CliExit extends Error {
+  constructor(code) { super(`cli exit ${code}`); this.code = code }
+}
+const exit = (code) => { throw new CliExit(code) }
+const fail = (msg) => { console.error(`[dsh-ctl] ✗ ${msg}`); exit(1) }
+const usage = () => fail(`未知命令：${cmd ?? '（缺）'}。可用：status [--json] | url | start [前台|后台] | restart [前台|后台] [--detached] [--wait-quiet N] | stop [--wait-quiet N] | probe [--all] | record --pid N --url URL --mode M | profile-add [profile目录] [--npm] [--remove] [--pnpm 路径] | dev-hmr [--remove] | sync-pack-docs [包目录] | dev [--only 名字] [--typecheck] [--no-prune]；全部子命令支持 --plugin <包名> 与 --root <目录>`)
 
 /** 仓库根发现：--root > DSH_ROOT > 从 cwd 向上找带 dshVersion / dsh 字段的 manifest
  *  （脚手架生成的两种布局根 manifest 都带 dshVersion；聚合仓同样钉了它）。
@@ -195,7 +219,7 @@ const profileName = () => process.env.DSH_PROFILE || 'desktop'
 const logFile = () => process.env.DSH_LOG || join(dshHome(), 'logs', 'dsh-desktop.log')
 const stateFile = () => join(dshHome(), 'dsh-instance.json')
 const inspectPort = () => Number(process.env.DSH_DESKTOP_MAIN_INSPECT_PORT || 9229)
-const desktopApp = () => process.env.DSH_DESKTOP_APP || '/Applications/DeepSeek Harness.app'
+const desktopApp = () => resolveDesktopApp()
 const restartLogFile = () => join(dshHome(), 'logs', 'dsh-ctl-restart.log')
 
 /** 启动形态：official（打包版 + --inspect）| dev（DSH_CHECKOUT 源码）。 */
@@ -204,31 +228,11 @@ const form = () => process.env.DSH_DESKTOP_FORM || 'official'
 /** 探针目标（本仓插件包名列表）三级解析（见头注释「包形态」）：
  *  ① --plugin（可重复）② DSH_PLUGIN_NAME（逗号分隔）③ 根 manifest：显式 dsh.probeTargets
  *  优先，其次按 dsh.bundle 持有者自动派生。 */
-/** js-yaml 借用（零依赖红线：dependencies 恒空）：先从仓根借（单包布局它就是根 devDep），
- *  workspace 布局根壳没有它（pnpm 严格隔离），回落扫各插件包。解析成功 ≠ 可用：
- *  js-yaml 5 起去掉了 Type 构造器（方言透传靠它），require(esm) 命名空间的真身也可能
- *  藏在 default 里，都按能力校验（Type/load/dump 齐备才收），不合适就继续找。 */
-function hostYaml(repo) {
-  const tryBorrow = (pkgJson) => {
-    try {
-      const y = createRequire(pkgJson)('js-yaml')
-      for (const c of [y, y?.default]) {
-        if (c && typeof c.Type === 'function' && typeof c.load === 'function' && typeof c.dump === 'function') return c
-      }
-    } catch { /* 该包没有 / 解析不了，继续找 */ }
-    return null
-  }
-  let yaml = tryBorrow(join(repo, 'package.json'))
-  if (yaml) return yaml
-  try {
-    for (const p of readdirSync(join(repo, 'packages'))) {
-      if (p === 'node_modules' || p.startsWith('.')) continue
-      yaml = tryBorrow(join(repo, 'packages', p, 'package.json'))
-      if (yaml) return yaml
-    }
-  } catch { /* 单包布局没有 packages/ */ }
-  return null
-}
+/** js-yaml（运行期依赖，0.7.0 起）：bundle patch 与 home patch 的解析方言都从这里取。
+ *  0.6.0 从宿主仓「借」它，只是为了那条并不存在的零依赖红线；现在直接依赖，版本由
+ *  dsh-ctl 自己钉（^4），不再受宿主仓装没装 js-yaml 4.x 影响。
+ *  CJS/ESM 两种导入形态兼容：CJS 包的函数挂在 default 上。 */
+const dshYaml = yamlModule?.default ?? yamlModule
 
 /** DSH patch 方言 schema：`!!js <表达式>` 透传（读进来包成占位对象、写出去原样还原，
  *  标签与表达式逐字节保留）。⚠ 刻意不在本工具求值表达式：求值是 DSH 的职责
@@ -298,18 +302,11 @@ function insertPluginNames(repo, { strict = false } = {}) {
     patches.push({ holder: h, patchPath })
   }
   if (patches.length === 0) return []
-  const yaml = hostYaml(repo)
-  if (!yaml) {
-    const msg = `缺 js-yaml（解析 bundle patch 需要）：先 pnpm install`
-    if (strict) throw new Error(msg)
-    console.warn(`[dsh-ctl] ⚠ ${msg}，跳过聚合派生`)
-    return []
-  }
   const names = []
   for (const { holder, patchPath } of patches) {
     let rows
     try {
-      rows = yaml.load(readFileSync(patchPath, 'utf8'), { schema: dshYamlSchema(yaml) })
+      rows = dshYaml.load(readFileSync(patchPath, 'utf8'), { schema: dshYamlSchema(dshYaml) })
     } catch (e) {
       if (strict) throw new Error(`bundle patch 解析失败：${patchPath}\n  ${e.message}`)
       console.warn(`[dsh-ctl] ⚠ bundle patch 解析失败，跳过聚合派生：${patchPath}（${e.message}）`)
@@ -395,9 +392,15 @@ async function evaluate(target, expression) {
   } finally { ws.close() }
 }
 
-/** 探测地址 origin 是否可达（实例活着时 `/` 会 401，但连接是通的）。 */
+/** 探测地址 origin 是否可达（实例活着时 `/` 会 401，但连接是通的）。
+ *  ⚠ 响应体必须显式取消：不读也不 cancel 的 body 会留一个未关闭的 undici 句柄，
+ *  在 Windows 上随后 `process.exit()` 会撞 libuv 断言（0xC0000409，实测）。 */
 async function originUp(url) {
-  try { await fetch(new URL(url).origin + '/', { signal: AbortSignal.timeout(1500) }); return true } catch { return false }
+  try {
+    const res = await fetch(new URL(url).origin + '/', { signal: AbortSignal.timeout(1500) })
+    await res.body?.cancel()
+    return true
+  } catch { return false }
 }
 
 /** 候选地址：状态文件优先（本次启动的可靠记录），日志兜底（append-only，可能是旧的）。
@@ -418,6 +421,8 @@ async function rpcClient(url) {
   const origin = new URL(url).origin
   const res = await fetch(`${origin}/?token=${new URL(url).searchParams.get('token')}`, { redirect: 'manual', signal: AbortSignal.timeout(5000) })
   const cookie = res.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ')
+  // 同上：只取 Set-Cookie 头，body 必须取消，否则 Windows 上退出时撞 libuv 断言。
+  await res.body?.cancel()
   const call = async (method, argsObj = {}) => {
     const r = await fetch(`${origin}/api/${method}`, {
       method: 'POST',
@@ -432,14 +437,11 @@ async function rpcClient(url) {
   return { origin, call }
 }
 
-/** 属主圈定：只找属于本 DSH_HOME + profile 的实例进程（host 带 profile 路径，主进程按 ppid 反推）。 */
+/** 属主圈定：只找属于本 DSH_HOME + profile 的实例进程（host 带 profile 路径，主进程按 ppid 反推）。
+ *  进程表按平台取（POSIX = ps，Windows = Get-CimInstance），字段已归一。 */
 function findOurInstancePids() {
   const marker = join(dshHome(), 'profiles', profileName())
-  const table = spawnSync('ps', ['-eo', 'pid=,ppid=,command='], { encoding: 'utf8' }).stdout ?? ''
-  const rows = table.split('\n').map((line) => {
-    const m = line.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/)
-    return m ? { pid: Number(m[1]), ppid: Number(m[2]), cmd: m[3] } : undefined
-  }).filter(Boolean)
+  const rows = listProcesses()
   const out = new Set()
   for (const row of rows) {
     if (row.pid === process.pid) continue
@@ -493,9 +495,9 @@ async function stop() {
     // 无 inspector：没在跑，或实例不是经本工具启动的（打包版 Dock 直启）。只能属主圈定强杀。
     const pids = findOurInstancePids()
     if (pids.length === 0) return { stopped: false, via: 'not-running' }
-    for (const p of pids) { try { process.kill(p, 'SIGKILL') } catch { /* noop */ } }
+    killTree(pids)
     await waitGone(pids, 5000)
-    return { stopped: true, via: 'sigkill(no-inspector)', pid: pids[0] }
+    return { stopped: true, via: 'killed(no-inspector)', pid: pids[0] }
   }
   let pid
   try { pid = await evaluate(targets[0], 'process.pid') } catch { /* 忽略 */ }
@@ -510,9 +512,9 @@ async function stop() {
   } catch { /* 求值失败退到兜底强杀 */ }
   if (typeof pid === 'number' && (await waitGone([pid], 8000))) return { stopped: true, via: 'inspector(app.quit)', pid }
   const pids = typeof pid === 'number' ? [pid, ...findOurInstancePids().filter((p) => p !== pid)] : findOurInstancePids()
-  for (const p of pids) { try { process.kill(p, 'SIGKILL') } catch { /* noop */ } }
+  killTree(pids)
   await waitGone(pids, 5000)
-  return { stopped: true, via: 'sigkill(fallback)', pid: pids[0] ?? pid }
+  return { stopped: true, via: 'killed(fallback)', pid: pids[0] ?? pid }
 }
 
 // ── 构建门（教训 4 + 新鲜度驱动）───────────────────────────────────────────────
@@ -569,12 +571,13 @@ function buildGate() {
   const stale = scopes.filter((s) => s.missing || s.srcNewest > s.artifactTime)
   if (stale.length === 0) { console.log('[dsh-ctl] 产物齐备且新鲜，跳过构建'); return }
   for (const s of stale) console.log(`[dsh-ctl] ${s.missing ? '产物缺失' : '产物比源码旧'}：${s.label}，启动前重建`)
-  const r = spawnSync('pnpm', ['run', 'build'], { cwd: repo, stdio: 'inherit' })
-  if (r.status !== 0) fail('构建失败，已阻断启动（继续启动 = 插件凭空消失）')
+  const r = runToolSync(pnpmCommand(), ['run', 'build'], { cwd: repo })
+  if (!r.ok) fail('构建失败，已阻断启动（继续启动 = 插件凭空消失）')
 }
 
-/** 版本门：官方版 CFBundleShortVersionString 必须等于仓根 manifest 的 dshVersion。
+/** 版本门：官方版版本号必须等于仓根 manifest 的 dshVersion。
  *  字段缺失 = 门不启用（向后兼容存量仓）；读不到官方版本号也拦（形态异常）。
+ *  版本来源按平台取（macOS = PlistBuddy，Windows = app.asar 里的 package.json）。
  *  DSH_ALLOW_VERSION_MISMATCH=1 显式越过。 */
 function assertHostVersion() {
   if (form() !== 'official') return
@@ -583,9 +586,9 @@ function assertHostVersion() {
   try { expected = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')).dshVersion } catch { /* 无锚 */ }
   if (!expected) return
   const app = desktopApp()
-  const r = spawnSync('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleShortVersionString', join(app, 'Contents', 'Info.plist')], { encoding: 'utf8' })
-  const actual = (r.stdout ?? '').trim()
-  if (r.status !== 0 || !actual) fail(`读不到官方打包版版本号（${app}）。确认 .app 路径（DSH_DESKTOP_APP）或：DSH_ALLOW_VERSION_MISMATCH=1`)
+  if (!app) fail('当前平台没有 DSH Desktop 发行版（Linux）：用 DSH_DESKTOP_FORM=dev + DSH_CHECKOUT 走源码形态')
+  const actual = appVersion(app)
+  if (!actual) fail(`读不到官方打包版版本号（${app}）。确认 app 路径（DSH_DESKTOP_APP）或：DSH_ALLOW_VERSION_MISMATCH=1`)
   if (actual !== expected) {
     fail(`版本不一致：官方版 ${actual} vs 本仓 dshVersion ${expected}。插件的 @deepseek-ai/* 钉版跟着 dshVersion 走，` +
       `版本漂移会产生 loader 静默吞错类故障，先按升级流程对齐再启动；确要强行运行：DSH_ALLOW_VERSION_MISMATCH=1`)
@@ -662,7 +665,7 @@ async function waitForQuiet(seconds) {
       console.error(`[dsh-ctl] ⛔ 等待安静超时（${seconds}s），仍有 agent 回合在执行中（判据：${via}）：`)
       for (const x of items) console.error('  - ' + x)
       console.error('  确要切断请 DSH_FORCE_STOP=1')
-      process.exit(1)
+      exit(1)
     }
     console.log(`[dsh-ctl] 有 ${items.length} 个在飞回合（判据：${via}），等待安静…`)
     await new Promise((r) => setTimeout(r, 3000))
@@ -681,7 +684,7 @@ async function assertNoInflightTurns(waitSeconds = 0) {
   console.error(`[dsh-ctl] ⛔ 有 agent 回合正在执行中（判据：${via}），stop / restart 会切断它的现场：`)
   for (const x of items) console.error('  - ' + x)
   console.error('  等它跑完再操作（--wait-quiet N 可改拦为等）；确要切断请 DSH_FORCE_STOP=1')
-  process.exit(1)
+  exit(1)
 }
 
 function launchCmd() {
@@ -693,10 +696,12 @@ function launchCmd() {
     return { cmd: 'pnpm', args: [skip ? 'start:desktop' : 'dev:desktop'], cwd: checkout }
   }
   const app = desktopApp()
-  const bin = join(app, 'Contents', 'MacOS', app.split('/').pop().replace(/\.app$/, ''))
-  if (!existsSync(bin)) fail(`官方打包版不存在或不可执行：${app}（DSH_DESKTOP_APP 可指定 .app 路径）`)
-  // 打包版自己不开 inspector；--inspect 是 Electron 二进制级开关，stop/status/双开守卫全靠它。
-  return { cmd: bin, args: [`--inspect=127.0.0.1:${inspectPort()}`], cwd: homedir() }
+  if (!app) fail('当前平台没有 DSH Desktop 发行版（Linux）：用 DSH_DESKTOP_FORM=dev + DSH_CHECKOUT 走源码形态')
+  const launch = launchCommand(app, inspectPort())
+  if (!launch) fail('当前平台没有 DSH Desktop 发行版（Linux）：用 DSH_DESKTOP_FORM=dev + DSH_CHECKOUT 走源码形态')
+  if (!existsSync(launch.cmd)) fail(`官方打包版不存在或不可执行：${launch.cmd}（DSH_DESKTOP_APP 可指定路径）`)
+  // 打包版自己不开 inspector；--inspect 是 Electron 主进程级开关，stop/status/双开守卫全靠它。
+  return launch
 }
 
 /** 启动就绪后的装载探针（五步之 ⑤）：URL 可达后继续查 pluginInventory/list 直到探针
@@ -730,7 +735,7 @@ async function probeAfterStart(url) {
   console.error(`[dsh-ctl] ✗ 实例已就绪但装载探针未通过（${lastState}）`)
   console.error('  未装载：先 pnpm profile:add / bootstrap 再重启；非 active：查实例日志与 plugin.log')
   console.error('  确认实例已起、暂不关心装载：DSH_SKIP_PROBE=1 重跑，或 dsh-ctl probe 单独验证')
-  process.exit(missing.length > 0 ? 5 : 4)
+  exit(missing.length > 0 ? 5 : 4)
 }
 
 /** agent 委托重启（--detached）：调用方可能正活在宿主进程树里（agent 的 shell 工具），
@@ -761,33 +766,35 @@ async function start(modeDefault) {
   const st = await status()
   if (st.running) {
     console.log(`[dsh-ctl] 实例已在运行${st.url ? `：${st.url}` : ''}；如需重启用 dsh-ctl restart`)
-    process.exit(0)
+    exit(0)
   }
   const { cmd: bin, args, cwd } = launchCmd()
   mkdirSync(dirname(logFile()), { recursive: true })
   if (mode === '后台') {
     const out = openSync(logFile(), 'a')
-    const child = spawn(bin, args, { cwd, detached: true, stdio: ['ignore', out, out] })
-    child.unref()
+    // 经 run-tool 启动：official 形态是真 .exe（直跑），dev 形态是 pnpm（Windows 上是
+    // pnpm.cmd，必须由 execa 包一层）。detached + 不回收 = 与本工具生命周期解耦。
+    const child = runTool(bin, args, { cwd, detached: true, stdio: ['ignore', out, out] })
+    child.nodeChildProcess?.unref()
     console.log(`[dsh-ctl] 已后台启动（PID ${child.pid}，形态 ${form()}：${bin} ${args.join(' ')}）`)
     for (let i = 0; i < 90; i++) {
-      if (!alive(child.pid)) { console.error('[dsh-ctl] ✗ 进程已退出，日志末尾：'); console.error(readFileSync(logFile(), 'utf8').split('\n').slice(-12).join('\n')); process.exit(1) }
+      if (!alive(child.pid)) { console.error('[dsh-ctl] ✗ 进程已退出，日志末尾：'); console.error(readFileSync(logFile(), 'utf8').split('\n').slice(-12).join('\n')); exit(1) }
       const url = lastUrlFromLog()
       if (url && (await originUp(url))) {
         console.log(`[dsh-ctl] ✓ 就绪：${url}`)
         record({ mainPid: child.pid, url, startedAt: new Date().toISOString(), form: form(), mode })
         await probeAfterStart(url)
-        process.exit(0)
+        exit(0)
       }
       await new Promise((r) => setTimeout(r, 2000))
     }
     console.log('[dsh-ctl] 仍在启动中，稍后用 dsh-ctl status 取地址')
-    process.exit(0)
+    exit(0)
   }
   // 前台：URL 要等应用打印（不进日志），先记 pid 再顶替
   record({ mainPid: process.pid, mode: 'foreground', form: form() })
-  const r = spawnSync(bin, args, { cwd, stdio: 'inherit' })
-  process.exit(r.status ?? 0)
+  const r = runToolSync(bin, args, { cwd })
+  exit(r.exitCode)
 }
 
 /** 装载探针：连实例 Web API，验证探针目标全部在 pluginInventory 里且 active。 */
@@ -812,10 +819,10 @@ async function probe() {
   const missing = targets.filter((t) => !entries.some((e) => e.moduleName === t))
   console.log(`实例 ${client.origin} · 插件条目 ${entries.length} 条 · 探针目标 ${targets.length} 个 · 命中 ${mine.length} 条`)
   for (const e of mine) console.log(`  ${e.fiberPhase ?? 'disabled'}  ${e.moduleName}  (entry ${e.entryId})`)
-  if (mine.length === 0) { console.error(`[dsh-ctl] ✗ 探针目标全部未装载（未登记 / lib 缺失 / 装载报错，查实例日志与 plugin.log）`); process.exit(5) }
-  if (missing.length > 0) { console.error(`[dsh-ctl] ✗ 部分探针目标未装载：${missing.join(', ')}`); process.exit(5) }
+  if (mine.length === 0) { console.error(`[dsh-ctl] ✗ 探针目标全部未装载（未登记 / lib 缺失 / 装载报错，查实例日志与 plugin.log）`); exit(5) }
+  if (missing.length > 0) { console.error(`[dsh-ctl] ✗ 部分探针目标未装载：${missing.join(', ')}`); exit(5) }
   const inactive = mine.filter((e) => e.fiberPhase !== 'active')
-  if (inactive.length > 0) { console.error(`[dsh-ctl] ✗ 已装载但非 active（pending/failed，查装载日志）：${inactive.map((e) => e.moduleName).join(', ')}`); process.exit(4) }
+  if (inactive.length > 0) { console.error(`[dsh-ctl] ✗ 已装载但非 active（pending/failed，查装载日志）：${inactive.map((e) => e.moduleName).join(', ')}`); exit(4) }
   console.log('[dsh-ctl] ✓ 探针目标全部装载且 active')
 }
 
@@ -833,7 +840,8 @@ function isMainEntry(selfUrl = import.meta.url) {
 const isMain = isMainEntry()
 
 if (isMain) {
-  switch (cmd) {
+  try {
+    switch (cmd) {
     case 'status': {
       const st = await status()
       if (rest.includes('--json')) {
@@ -843,7 +851,7 @@ if (isMain) {
           ? `[dsh-ctl] 实例在跑${st.mainPid ? `（主进程 ${st.mainPid}）` : ''}${st.url ? `\n[dsh-ctl] 地址：${st.url}` : ''}`
           : '[dsh-ctl] 实例没在跑')
       }
-      process.exit(st.running ? 0 : 3)
+      exit(st.running ? 0 : 3)
     }
     case 'url': {
       const st = await status()
@@ -867,7 +875,7 @@ if (isMain) {
       break
     }
     case 'probe': await probe(); break
-    // 工具面子命令：main 均为同步实现（spawnSync 体系），rest = 子命令之后的参数
+    // 工具面子命令：main 均为同步实现（内部走 run-tool 的同步版），rest = 子命令之后的参数
     case 'profile-add': profileAddMain(rest); break
     case 'dev-hmr': devHmrMain(rest); break
     case 'sync-pack-docs': syncPackDocsMain(rest); break
@@ -889,7 +897,12 @@ if (isMain) {
       break
     }
     default: usage()
+    }
+  } catch (error) {
+    // exit() 哨兵：设退出码后让事件循环自然排空（见文件头 CliExit 的说明）
+    if (error instanceof CliExit) process.exitCode = error.code
+    else { console.error(error?.stack ?? String(error)); process.exitCode = 1 }
   }
 }
 
-export { status, stop, probe, record, findOurInstancePids, inspectorUp, evaluate, lastUrlFromLog, readState, assertHostVersion, assertNoInflightTurns, inflightTurns, waitForQuiet, transcriptInflight, libFresh, rpcClient, resolvePluginTargets, repoRoot, dshHome, profileName, logFile, stateFile, inspectPort, form, isMainEntry, bundleHolders, insertPluginNames, hostYaml, dshYamlSchema }
+export { status, stop, probe, record, findOurInstancePids, inspectorUp, evaluate, lastUrlFromLog, readState, assertHostVersion, assertNoInflightTurns, inflightTurns, waitForQuiet, transcriptInflight, libFresh, rpcClient, resolvePluginTargets, repoRoot, dshHome, profileName, logFile, stateFile, inspectPort, form, isMainEntry, bundleHolders, insertPluginNames, dshYaml, dshYamlSchema }

@@ -25,9 +25,10 @@
 //
 // ## 删除检测为什么轮询而不是 fs.watch
 //
-// 零依赖红线排除 chokidar；fs.watch 在部分环境（含沙箱）kqueue/FSEvents 不可用时会
-// **异步报** EMFILE（不是抛异常，极易被忽略）。轮询成本可忽略（src/ 文件量级几百，
-// 2 秒一扫），代价是删除感知延迟一个周期，对「我刚删了个文件」完全够用。
+// fs.watch 在部分环境（含沙箱）kqueue/FSEvents 不可用时会**异步报** EMFILE（不是抛
+// 异常，极易被忽略）。轮询成本可忽略（src/ 文件量级几百，2 秒一扫），代价是删除感知
+// 延迟一个周期，对「我刚删了个文件」完全够用。（0.6.0 当时把这条归因于「零依赖
+// 红线排除 chokidar」，那条红线并不存在；真正的理由就是上面这个。）
 //
 // ## 清理语义（「没被重写即陈旧」）
 //
@@ -36,12 +37,15 @@
 // 「真的没人要了」= 可安全删除（chunk 名带内容哈希，按源文件名猜会误伤同名模块）。
 // 构建失败什么都不删：宁留旧产物，不要在没有产物的情况下删产物。
 // 0.6.0 起并入 dsh-ctl 子命令（机制移植自聚合仓 dev-watch 的实测版本）。
-import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { repoRoot, isMainEntry } from './cli.mjs'
+import { executableExtensions } from './platform.mjs'
+import { runTool, runToolSync } from './run-tool.mjs'
 
-/** 递归列出目录下的所有文件（返回相对 libDir 的路径）。 */
+/** 递归列出目录下的所有文件（返回相对 libDir 的路径，分隔符统一为 /）。
+ *  统一分隔符是为了日志与断言跨平台稳定：Windows 的 `join` 产出 `\`，直接暴露出去
+ *  会让「陈旧产物清单」在不同平台长得不一样。 */
 export function listFiles(dir, base = dir) {
   const out = []
   let entries
@@ -49,7 +53,7 @@ export function listFiles(dir, base = dir) {
   for (const entry of entries) {
     const p = join(dir, entry.name)
     if (entry.isDirectory()) out.push(...listFiles(p, base))
-    else if (entry.isFile()) out.push(p.slice(base.length + 1))
+    else if (entry.isFile()) out.push(p.slice(base.length + 1).split(sep).join('/'))
   }
   return out
 }
@@ -156,11 +160,16 @@ function buildStepsOf(pkgDir) {
   return steps.map((s) => ({ ...s, cwd: pkgDir }))
 }
 
-/** bin 解析：包级 .bin → 仓根 .bin → 裸名（PATH）。找不到返回 null。 */
+/** bin 解析：包级 .bin → 仓根 .bin → 裸名（PATH）。找不到返回 null。
+ *  Windows 的 .bin 里同时有 `tsdown`（无扩展名，sh 脚本）、`tsdown.CMD`、`tsdown.ps1`：
+ *  只有 .exe / .cmd 能被正确启动，优先挑可执行形态，别落到 sh 脚本上（落了必 ENOENT）。 */
 function resolveBin(cmd, pkgDir, repo) {
+  const exts = executableExtensions()
   for (const base of [join(pkgDir, 'node_modules', '.bin'), join(repo, 'node_modules', '.bin')]) {
-    const p = join(base, cmd)
-    if (existsSync(p)) return p
+    for (const ext of exts) {
+      const p = join(base, cmd + ext)
+      if (existsSync(p)) return p
+    }
   }
   return null
 }
@@ -234,29 +243,39 @@ export function main(argv = process.argv.slice(2)) {
     if (shuttingDown) return
     shuttingDown = true
     for (const stop of stopTimers) stop()
+    // execa 的 kill 带 killDescendants（Windows = taskkill /T /F，POSIX = 进程组），
+    // 否则经 cmd.exe 起的 tsdown / tsc 会成孤儿。
     for (const child of children) {
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM')
+      try { child.kill('SIGTERM') } catch { /* 已经退出 */ }
     }
     // 给子进程一点时间落盘，再退出；1.5s 后仍未走的强杀。
     setTimeout(() => {
       for (const child of children) {
-        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+        try { child.kill('SIGKILL') } catch { /* 已经退出 */ }
       }
-      process.exit(code)
+      // 不直接 process.exit：Windows 上句柄尚在关闭时会撞 libuv 断言（0xC0000409）。
+      // 先设退出码让事件循环排空；2 秒后仍未退出才强制。
+      process.exitCode = code
+      setTimeout(() => process.exit(code), 2000).unref()
     }, 1500)
   }
 
   for (const lane of lanes) {
-    const child = spawn(lane.cmd, lane.args, { cwd: lane.cwd, stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = runTool(lane.cmd, lane.args, {
+      cwd: lane.cwd,
+      localDir: lane.pkgDir,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      killDescendants: true,
+    })
     children.push(child)
     const write = (stream, chunk) => {
       for (const line of chunk.toString().split('\n')) {
         if (line.trim() !== '') stream.write(`[${lane.label.padEnd(width)}] ${line}\n`)
       }
     }
-    child.stdout.on('data', (c) => write(process.stdout, c))
-    child.stderr.on('data', (c) => write(process.stderr, c))
-    child.on('exit', (code, signal) => {
+    child.stdout?.on('data', (c) => write(process.stdout, c))
+    child.stderr?.on('data', (c) => write(process.stderr, c))
+    child.nodeChildProcess.on('exit', (code, signal) => {
       if (shuttingDown) return
       // 单个 watcher 挂掉就整体收手：产物停在半新半旧的状态比直接停更容易误导。
       console.error(`[dsh-ctl dev] ${lane.label} 退出（code=${code} signal=${signal}），停止全部 watcher`)
@@ -278,8 +297,8 @@ export function main(argv = process.argv.slice(2)) {
           steps: buildStepsOf(pkgDir),
           run: (step) => {
             const bin = resolveBin(step.cmd, pkgDir, repo) ?? step.cmd
-            const res = spawnSync(bin, step.args, { cwd: step.cwd, stdio: 'pipe', encoding: 'utf8' })
-            if (res.status !== 0) {
+            const res = runToolSync(bin, step.args, { cwd: step.cwd, stdio: 'pipe' })
+            if (!res.ok) {
               console.error(`[dsh-ctl dev] [${base}:prune] ${step.label} 重建失败，跳过清理（旧产物原样保留）`)
               if (res.stderr) console.error(res.stderr.trim().split('\n').slice(-8).join('\n'))
               return false

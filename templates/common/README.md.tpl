@@ -51,14 +51,15 @@ pnpm dsh:stop       # 优雅停止
 pnpm dsh:probe      # 连实例验证本插件装载且 active
 ```
 
-纪律：实例固定经 `dsh:start` 启动（脚本给打包版带 `--inspect` 并等就绪）；Dock 直启的
-实例没有 inspector，stop / restart 管不了。agent 在回合内直接 restart 会自杀（DSH 退出
-清理按进程组收割工具子进程），一律走 `dsh:restart --detached`（回合外托管）。环境变量：
+纪律：实例固定经 `dsh:start` 启动（脚本给打包版带 `--inspect` 并等就绪）；Dock / 开始菜单
+直启的实例没有 inspector，stop / restart 管不了。agent 在回合内直接 restart 会自杀（DSH
+退出清理按进程组收割工具子进程），一律走 `dsh:restart --detached`（回合外托管）。环境变量：
 `DSH_HOME` / `DSH_PROFILE` / `DSH_LOG` / `DSH_DESKTOP_APP` / `DSH_DESKTOP_FORM`（=dev 需
 `DSH_CHECKOUT`）。
 
-⚠ 这组命令走主进程 inspector 通道（全局 `WebSocket`）→ 要 **node ≥ 22**；node 20 上
-`dsh:status` / `dsh:start` 会直接报「需 node ≥ 22」。其余命令 node ≥ 20 即可。
+⚠ 这组命令走主进程 inspector 通道（全局 `WebSocket`）：node ≥ 22 才有，本仓 engines 钉
+24.9（与 DSH 宿主一致）不会碰到。macOS 与 Windows 都支持；Linux 没有 DSH Desktop 发行版，
+实例管理会显式报错（工具面 profile-add / dev 不受影响）。
 
 ## 开发
 

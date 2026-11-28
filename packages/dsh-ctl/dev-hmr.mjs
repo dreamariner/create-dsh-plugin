@@ -18,15 +18,13 @@
 // 窗口内的改动被丢弃、macOS FSEvents 注册窗口。client 半边不用注册：DSH 的
 // client-hmr 自动盯着 lib/client.js（若存在），重建即热替换。
 //
-// js-yaml 借用：零依赖红线（dependencies 恒空），本工具从**宿主仓**借 js-yaml
-// （单包布局它就是根 devDep；workspace 布局根壳没有它，回落扫各插件包，脚手架
-// 生成的仓两者必有其一）。解析成功 ≠ 可用（js-yaml 5 没有 Type 构造器），按能力
-// 校验挑选。缺了显式报错指路，绝不自己带依赖。
+// js-yaml：dsh-ctl 的运行期依赖（0.7.0 起；0.6.0 从宿主仓「借」它，只是为了那条
+// 并不存在的零依赖红线）。`!!js` 表达式靠 dshYamlSchema 透传：读成占位对象、写回原样。
 // 0.6.0 起经 `dsh-ctl dev-hmr` 路由；本文件保留直跑能力（isMainEntry 守卫）。
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, sep } from 'node:path'
 import { homedir } from 'node:os'
-import { repoRoot, isMainEntry, hostYaml, dshYamlSchema } from './cli.mjs'
+import { repoRoot, isMainEntry, dshYaml, dshYamlSchema } from './cli.mjs'
 
 /** @param argv 路由态 = 子命令之后的 rest；直跑态缺省 = process.argv.slice(2)。 */
 export function main(argv = process.argv.slice(2)) {
@@ -52,13 +50,8 @@ export function main(argv = process.argv.slice(2)) {
     process.exit(1)
   }
 
-  // js-yaml 借用与方言 schema 走 cli.mjs 的共享实现（hostYaml 按能力校验挑选，
-  // dshYamlSchema 是 !!js 表达式透传：读占位、写还原、逐字节保真）
-  const yaml = hostYaml(repo)
-  if (!yaml) {
-    console.error('[dev-hmr] 缺 js-yaml 依赖:先 pnpm install')
-    process.exit(1)
-  }
+  // 方言 schema 走 cli.mjs 的共享实现（!!js 表达式透传：读占位、写还原、逐字节保真）
+  const yaml = dshYaml
   const PATCH_SCHEMA = dshYamlSchema(yaml)
 
   let rows = []

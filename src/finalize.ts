@@ -11,6 +11,7 @@ import { join } from 'node:path'
 import { layoutOf } from './manifest.ts'
 import { cleanupRearrangedLayout, type Layout, type RearrangeResult } from './rearrange.ts'
 import { renderTemplateText, substitutionsOf, TEMPLATES } from './render.ts'
+import { runPnpmSync } from './run-pnpm.ts'
 import type { ScaffoldOptions } from './types.ts'
 
 /** 对既有仓做 workspace 重排时，本机 DSH profile 里旧装法（link:<仓根>）的迁移记录。 */
@@ -201,8 +202,8 @@ export function migrateRootLinkInstalls(
 
       let installed = true
       if (runInstall) {
-        const r = spawnSync('pnpm', ['install', '--no-frozen-lockfile'], { cwd: profileDir, encoding: 'utf8' })
-        installed = r.status === 0
+        const r = runPnpmSync(['install', '--no-frozen-lockfile'], { cwd: profileDir })
+        installed = r.ok
         if (!installed) {
           report.errors.push(
             `${entry.name}: 迁移后 pnpm install 失败。手动收尾：cd ${profileDir} && pnpm install`
@@ -274,8 +275,8 @@ export function finalize(
   if (opts.install) {
     // 显式关 frozen-lockfile：create 首装无锁文件、add 必改 lockfile，CI 环境
     // （pnpm 默认 frozen）下不带这个参数必然失败
-    const r = spawnSync('pnpm', ['install', '--no-frozen-lockfile'], { cwd: opts.targetDir, stdio: 'inherit' })
-    result.installed = r.status === 0
+    const r = runPnpmSync(['install', '--no-frozen-lockfile'], { cwd: opts.targetDir })
+    result.installed = r.ok
     if (!result.installed) {
       console.error('[create-dsh-plugin] pnpm install 失败（或 pnpm 不在 PATH）:请进入项目目录手动执行')
     }

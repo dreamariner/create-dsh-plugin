@@ -27,8 +27,9 @@ import { isUserContentPath } from './rearrange.ts'
 import type { PluginType, RenderFile, ScaffoldOptions } from './types.ts'
 
 /** 模板目录：相对本模块定位（编译产物在 lib/，模板在 ../templates/）。
- *  ⚠ 用 import.meta.url 而不是 import.meta.dirname：后者要 node ≥ 20.11
- *  （engines 声明的是 >=20，node 20.0–20.10 上它是 undefined，取路径直接抛 TypeError）。 */
+ *  ⚠ 用 import.meta.url 而不是 import.meta.dirname：后者要 node ≥ 20.11，早期 engines
+ *  声明 >=20 时在 20.0–20.10 上是 undefined（取路径直接抛 TypeError）。下限已提到 24.9，
+ *  这里仍保持最保守写法：旧 node 直接跑 lib/index.js 时不该炸在这里。 */
 export const TEMPLATES = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates')
 
 /** 全部占位符名（`__X__` 形式，这里只写名字）。**唯一事实源**：替换正则与测试的

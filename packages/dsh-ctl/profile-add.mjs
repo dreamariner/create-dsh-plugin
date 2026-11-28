@@ -11,7 +11,8 @@
 //   dsh-ctl profile-add [profile目录]     # 缺省 ~/.dsh/profiles/desktop，link: 本仓
 //   dsh-ctl profile-add --npm [...]       # 从 npm 装
 //   dsh-ctl profile-add --remove [...]    # 反向卸载（含名单清理）
-//   全部子参数支持 --plugin <包名>（可重复，缺省 = 本仓全部 dsh.bundle 持有者）与 --root
+//   全部子参数支持 --plugin <包名>（可重复，缺省 = 本仓全部 dsh.bundle 持有者）、
+//   --root <目录> 与 --pnpm <路径>（覆盖 pnpm 可执行文件；缺省 DSH_PNPM > PATH）
 //
 // 动作（link 态）：
 //   ⓪ 装前构建：node_modules 缺失先 pnpm install；随后构建目标包（single 布局
@@ -39,24 +40,26 @@
 // 探针目标可被根 manifest `dsh.probeTargets` 显式覆盖；派生兜底 = 运行时能力的 bundle
 // ∪ insert 插件（纯配置 bundle 不进 pluginInventory，探了必假失败）。
 // 0.6.0 起经 `dsh-ctl profile-add` 路由；本文件保留直跑能力（isMainEntry 守卫）。
-import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, relative, resolve, sep } from 'node:path'
 import { repoRoot, isMainEntry, bundleHolders, insertPluginNames } from './cli.mjs'
+import { pnpmCommand, runToolSync } from './run-tool.mjs'
 
 /** @param argv 路由态 = 子命令之后的 rest；直跑态缺省 = process.argv.slice(2)。 */
 export function main(argv = process.argv.slice(2)) {
   const repo = repoRoot()
   const remove = argv.includes('--remove')
   const fromNpm = argv.includes('--npm')
-  // 带值参数（--plugin / --root）与其值跳过，剩下的第一个位置参数 = profile 目录。
+  // 带值参数（--plugin / --root / --pnpm）与其值跳过，剩下的第一个位置参数 = profile 目录。
   // 否则 --root 的值会被误认成 profile 路径。
   const positional = []
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--plugin' || argv[i] === '--root') { i++; continue }
+    if (argv[i] === '--plugin' || argv[i] === '--root' || argv[i] === '--pnpm') { i++; continue }
     if (!argv[i].startsWith('--')) positional.push(argv[i])
   }
+  const pnpmFlagIndex = argv.indexOf('--pnpm')
+  const pnpm = pnpmCommand(pnpmFlagIndex >= 0 ? argv[pnpmFlagIndex + 1] : undefined)
   const profileArg = positional[0]
   const profileDir = resolve(profileArg ?? join(homedir(), '.dsh', 'profiles', 'desktop'))
   const pkgPath = join(profileDir, 'package.json')
@@ -124,9 +127,9 @@ export function main(argv = process.argv.slice(2)) {
   // ── ⓪ 装前构建（仅 link 态；--npm 的 tarball 自带产物，--remove 无需构建）────
   if (!remove && !fromNpm) {
     const run = (cmdArgs) => {
-      console.log(`[profile-add] pnpm ${cmdArgs.join(' ')}（cwd ${repo}）`)
-      const b = spawnSync('pnpm', cmdArgs, { cwd: repo, stdio: 'inherit' })
-      if (b.status !== 0) fail(`pnpm ${cmdArgs.join(' ')} 失败（见上方输出），中止安装`)
+      console.log(`[profile-add] ${pnpm} ${cmdArgs.join(' ')}（cwd ${repo}）`)
+      const b = runToolSync(pnpm, cmdArgs, { cwd: repo })
+      if (!b.ok) fail(`pnpm ${cmdArgs.join(' ')} 失败（见上方输出），中止安装`)
     }
     if (!existsSync(join(repo, 'node_modules'))) run(['install'])
     const isWorkspace = targets.some((t) => t.dir !== repo)
@@ -140,9 +143,9 @@ export function main(argv = process.argv.slice(2)) {
 
   // ── ① 装包 / 卸包 ───────────────────────────────────────────────────────────
   const verb = remove ? 'remove' : 'add'
-  console.log(`[profile-add] pnpm ${verb} ${specs.join(' ')} --dir ${profileDir}`)
-  const r = spawnSync('pnpm', [verb, ...specs, '--dir', profileDir], { stdio: 'inherit' })
-  if (r.status !== 0) {
+  console.log(`[profile-add] ${pnpm} ${verb} ${specs.join(' ')} --dir ${profileDir}`)
+  const r = runToolSync(pnpm, [verb, ...specs, '--dir', profileDir])
+  if (!r.ok) {
     // remove 幂等：目标本就没装进 profile（部分安装 / 重装中断）不算失败，名单照清
     if (remove) console.warn('[profile-add] ⚠ pnpm remove 非零退出（目标可能本就未安装），继续清理名单')
     else fail(`pnpm ${verb} 失败（见上方输出）`)

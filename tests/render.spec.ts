@@ -535,13 +535,16 @@ describe('dsh-ctl 包版本锚（0.6.0 包化，锁步版本）', () => {
     expect(root.version, 'ctl 与脚手架锁步（永远同号）：发布时三处一起改').toBe(pkg.version)
   })
 
-  it('ctl 包是零依赖单文件（红线：不得引入 dependencies）', () => {
+  it('ctl 包依赖纪律：运行期依赖白名单 + engines 对齐 DSH 宿主', () => {
     const pkg = JSON.parse(readFileSync(new URL('../packages/dsh-ctl/package.json', import.meta.url), 'utf8'))
-    expect(pkg.dependencies, 'dsh-ctl 红线：零依赖（只用 node 内置模块）').toBeUndefined()
+    // 0.6.0 误写的「零依赖」红线已撤回（0.7.0）：运行期只允许这两个，新增要走 CHANGELOG
+    expect(Object.keys(pkg.dependencies ?? {}).sort(), '运行期依赖白名单：execa（跨平台启动）+ js-yaml（patch 解析）')
+      .toEqual(['execa', 'js-yaml'])
+    expect(pkg.engines?.node, 'node 下限对齐 DSH 宿主（execa 10 自身要 ≥22）').toBe('>=24.9')
+    expect(pkg.files, '平台层与启动层必须进发布面').toEqual(expect.arrayContaining(['platform.mjs', 'run-tool.mjs']))
     expect(pkg.bin, '工具面已并入 dsh-ctl 子命令（独立 bin 退役，实现文件仍在 files 里）').toEqual({
       'dsh-ctl': 'cli.mjs',
     })
-    expect(pkg.dependencies, 'dependencies 恒空；devDependencies 仅测试用（js-yaml）').toBeUndefined()
     expect(existsSync(new URL('../packages/dsh-ctl/cli.mjs', import.meta.url))).toBe(true)
   })
 })

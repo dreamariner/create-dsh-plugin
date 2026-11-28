@@ -3,6 +3,26 @@
 本仓所有显著变更记录于此。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)；
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)（0.x 阶段 minor 允许破坏性变更）。
 
+## [0.7.0] - 2026-11-28
+
+### 修复：真正跨平台（macOS + Windows）
+
+- **dsh-ctl 0.7.0（锁步）**：Windows 上实例管理与工具面全线不可用的根因修复。外部工具
+  启动统一走 execa（`pnpm.cmd` 不能直接 spawn）；应用路径 / 版本门 / 进程表 / 杀进程树
+  收口到新 `platform.mjs`；退出改哨兵 + `process.exitCode`（fetch 后直接 `process.exit`
+  会撞 libuv 断言 0xC0000409）。详见 [packages/dsh-ctl/CHANGELOG.md](packages/dsh-ctl/CHANGELOG.md)
+- **脚手架自身的 pnpm 调用**（新增 `src/run-pnpm.ts`）：create / add 收尾的
+  `pnpm install` 同样改 execa，Windows 上不再 ENOENT
+- **重排（rearrange）路径分隔符**：用户内容收集 / 搬运 / 清理按 `/` 归一。Windows 上
+  「形态推断失败 → 旧代码不清理、`.template` 找错位置」的 5 处失败修复
+- **依赖与版本门槛**：「零依赖」红线撤回（0.6.0 误写）；运行期依赖 =
+  `execa` + `js-yaml`；node 下限 `>=20` → `>=24.9`（对齐 DSH 宿主）
+- **文档**：README / SKILL / dsh-ctl README 的平台支持表与依赖纪律同步；SKILL 的
+  node「三层」简化为统一门槛 `>=24.9`
+- **发布顺序与换轨**：`^0.7.0` 未上线前，生成仓 `pnpm install` 必然 404（已在 README
+  的发布节写清）；既有插件仓换轨要**手改** devDependency 范围（caret 不跨 0.x minor，
+  `^0.6.0` 解析不到 0.7.0）
+
 ## [0.6.0] - 2026-11-22
 
 ### 新增

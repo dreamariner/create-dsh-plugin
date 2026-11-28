@@ -1,7 +1,7 @@
 {
   "name": "@dreamariner/dsh-ctl",
-  "description": "DSH 插件仓标准工具 CLI（dsh-ctl）：实例管理（start/restart/stop/status/probe）+ 工具面子命令（profile-add / dev-hmr / sync-pack-docs）+ 构建依赖策略（manifest-deps 子路径导出）。零 dependencies 单文件集，脚手架生成仓经 bin 调用，不再持有本地副本。",
-  "version": "0.6.0",
+  "description": "DSH 插件仓标准工具 CLI（dsh-ctl）：实例管理（start/restart/stop/status/probe）+ 工具面子命令（profile-add / dev-hmr / sync-pack-docs / dev）+ 构建依赖策略（manifest-deps 子路径导出）。跨平台（macOS / Windows）：平台差异收口在 platform.mjs，外部工具启动收口在 run-tool.mjs（execa）。脚手架生成仓经 bin 调用，不再持有本地副本。",
+  "version": "0.7.0",
   "type": "module",
   "main": "./cli.mjs",
   "exports": {
@@ -18,7 +18,9 @@
     "sync-pack-docs.mjs",
     "manifest-deps.mjs",
     "manifest-deps.d.mts",
-    "dev.mjs"
+    "dev.mjs",
+    "platform.mjs",
+    "run-tool.mjs"
   ],
   "keywords": [
     "dsh",
@@ -30,12 +32,13 @@
     "access": "public"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=24.9"
+  },
+  "dependencies": {
+    "execa": "^10.0.1",
+    "js-yaml": "^4.1.0"
   },
   "scripts": {
     "test": "vitest run"
-  },
-  "devDependencies": {
-    "js-yaml": "^4.1.0"
   }
 }

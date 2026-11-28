@@ -17,7 +17,7 @@ export const DSH_VERSION = '0.2.2-rc.5'
  *  **锁步版本**：ctl 与脚手架永远同号（内容耦合高，分开编号只制造漂移认知），发布 =
  *  三处一起改：根 package.json、这里、packages/dsh-ctl/package.json
  *  （tests/render.spec.ts 有三者一致的机械校验）。 */
-export const DSH_CTL_VERSION = '0.6.0'
+export const DSH_CTL_VERSION = '0.7.0'
 
 /** schemastery（配置校验）的宿主共享版本：peer 范围 + dev 精确钉（不变式 I1）。
  *  数值 = DSH 0.2.2-rc.5 的 vendor 实况（deepseek-harness/vendor/schemastery 3.19.0），

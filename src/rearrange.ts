@@ -176,21 +176,25 @@ export function detectOldLayout(dir: string): Layout | undefined {
   }
 }
 
-/** 目标路径是否落在「用户可编辑的内容面」（渲染阶段据此不覆盖）。 */
+/** 目标路径是否落在「用户可编辑的内容面」（渲染阶段据此不覆盖）。
+ *  rel 统一按 / 分段的相对路径处理；也接受 Windows 的 \（调用方可能直接给 join 结果）。 */
 export function isUserContentPath(rel: string): boolean {
-  const segs = rel.split('/')
+  const segs = rel.split(/[\\/]/)
   return USER_CONTENT_DIRS.some((d) => segs.includes(d)) || rel.endsWith('icon.svg')
 }
 
-/** 收集源目录下要搬运的文件（相对源根）：排除机械护栏 spec。 */
+/** 收集源目录下要搬运的文件（相对源根，**分隔符统一为 /**）。
+ *  统一分隔符不是洁癖：下游全是 `startsWith('src/')` / `files.includes('src/remote.ts')`
+ *  这类字面量判断，Windows 的 `\` 会让它们全部落空（形态推断失败 → 旧代码不清、
+ *  .template 备份找错位置）。 */
 function collectUserFiles(srcRoot: string): string[] {
   const out: string[] = []
   const walk = (rel: string): void => {
-    const abs = join(srcRoot, rel)
+    const abs = join(srcRoot, ...rel.split('/'))
     let st
     try { st = statSync(abs) } catch { return }
     if (st.isDirectory()) {
-      for (const entry of readdirSync(abs)) walk(join(rel, entry))
+      for (const entry of readdirSync(abs)) walk(`${rel}/${entry}`)
     } else {
       if (!GUARD_SPECS.has(rel)) out.push(rel)
     }
@@ -220,7 +224,7 @@ function templateMapFor(oldType: PluginType, pluginId: string, oldLayout: Layout
  *  渲染失败一律按「用户代码」处理（保守方向：多搬不丢数据）。 */
 function rendersToSameContent(srcRoot: string, rel: string, tplFrom: string, oldType: PluginType, sub: Record<string, string>, oldLayout: Layout): boolean {
   try {
-    const current = readFileSync(join(srcRoot, rel), 'utf8')
+    const current = readFileSync(join(srcRoot, ...rel.split('/')), 'utf8')
     const rendered = renderTemplateText(join(TEMPLATES, tplFrom), oldType, sub, oldLayout)
     return current === rendered
   } catch {
@@ -239,8 +243,8 @@ function moveFiles(srcRoot: string, dstRoot: string, files: string[]): { moved: 
   const moved: string[] = []
   const conflicts: string[] = []
   for (const rel of files) {
-    const from = join(srcRoot, rel)
-    const to = join(dstRoot, rel)
+    const from = join(srcRoot, ...rel.split('/'))
+    const to = join(dstRoot, ...rel.split('/'))
     const isCode = rel.startsWith('src/') || rel.startsWith('tests/')
     if (isCode && existsSync(to)) {
       if (!existsSync(`${to}.template`)) copyFileSync(to, `${to}.template`)
@@ -256,7 +260,7 @@ function moveFiles(srcRoot: string, dstRoot: string, files: string[]): { moved: 
 function removePaths(root: string, rels: string[]): string[] {
   const removed: string[] = []
   for (const rel of rels) {
-    const abs = join(root, rel)
+    const abs = join(root, ...rel.split('/'))
     if (!existsSync(abs)) continue
     rmSync(abs, { recursive: true, force: true })
     removed.push(rel)

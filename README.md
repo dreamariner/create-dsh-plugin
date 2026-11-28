@@ -110,7 +110,7 @@ workspace 布局不是 full 的权宜：typert 生成器结构性要求被分析
 |---|---|---|---|
 | 实例管理 | `dsh-ctl start/restart/stop/status/url/probe/record` | 五步重启（含 `--detached` 回合外托管）/ 装载探针 / 状态记录 | 仓库根与探针目标运行时发现 |
 | profile 安装 | `dsh-ctl profile-add` | 装前构建 + 装包 + 登记 bundles + 自检 | 安装目标 = bundle 持有者 ∪ bundle patch `- insert:` 行挂载的插件包（聚合拓扑原生支持：一个 bundle 挂多个插件，patch 即安装清单真源，只登记 bundle、自检按角色分叉；自动派生顺带修掉旧模板「多插件仓只装第一个」的缺口）；`--plugin` 可选子集 |
-| hmr 接线 | `dsh-ctl dev-hmr` | 本仓 lib/ 注册进 home patch 的 hmr watch 根 | 仓库根运行时发现；js-yaml 从宿主仓借用（零依赖红线，按能力校验） |
+| hmr 接线 | `dsh-ctl dev-hmr` | 本仓 lib/ 注册进 home patch 的 hmr watch 根 | 仓库根运行时发现；`!!js` 方言由 dsh-ctl 自身依赖的 js-yaml 4 处理（0.7.0 起不再从宿主仓借用） |
 | 包文档同步 | `dsh-ctl sync-pack-docs` | prepare 把仓根 README / LICENSE 同步进包目录 | workspace 根向上发现 |
 | 构建依赖策略 | `@dreamariner/dsh-ctl/manifest-deps`（子路径导出） | tsdown 配置引用的 hostDeps / runtimeAllowed（依赖决策表单一来源） | 纯函数，manifest 由调用方传入 |
 
@@ -128,7 +128,8 @@ workspace 布局不是 full 的权宜：typert 生成器结构性要求被分析
 
 ⚠️ **发布前不要对子仓跑重排**：模板现在写入 `^DSH_CTL_VERSION`（未发布的版本号），
 install 会 404。npm 发布后，子仓升级 SOP = 重排（刷新全部 config/doc face）+
-`pnpm update @dreamariner/dsh-ctl`。
+把 devDependency 范围改成 `^0.7.0` 再 `pnpm install`（`pnpm update` 单独不够：caret
+不跨 0.x minor，`^0.6.0` 解析不到 0.7.0）。
 
 ## 发布
 
@@ -138,11 +139,11 @@ pnpm --filter @dreamariner/dsh-ctl publish && pnpm publish
 # 注意：--dir / -C 会被 pnpm publish 原样透传给 npm 而报 EUSAGE，选目录用 --filter 或先 cd
 ```
 
-**顺序必须 ctl 先行**：脚手架渲染的生成仓 devDependencies 写 `^0.6.0`，消费者 `pnpm
-install` 时会从 npm 解析 dsh-ctl，ctl 没上线就是 404。**两包各发一次**（npm 没有原子
-多包发布，2FA 各提示一次，可 `--otp=<码>` 显式带），`&&` 保证顺序，ctl 先上线后任何人
-install 都解析得到。bin 写裸相对路径（npm 规范口径）：npm 11 的发布归一化会剥掉 `./`
-前缀，目录态直发甚至会整条摘除 bin。
+**顺序必须 ctl 先行**：脚手架渲染的生成仓 devDependencies 写 `^<锁步版本>`（当前
+`^0.7.0`），消费者 `pnpm install` 时会从 npm 解析 dsh-ctl，ctl 没上线就是 404。**两包各发
+一次**（npm 没有原子多包发布，2FA 各提示一次，可 `--otp=<码>` 显式带），`&&` 保证顺序，
+ctl 先上线后任何人 install 都解析得到。bin 写裸相对路径（npm 规范口径）：npm 11 的发布
+归一化会剥掉 `./` 前缀，目录态直发甚至会整条摘除 bin。
 
 **锁步版本**：两个包永远同号（内容耦合高，分开编号只制造漂移认知）。发布 = 三处一起改
 版本：根 package.json、`src/manifest.ts` 的 `DSH_CTL_VERSION`、
@@ -153,7 +154,8 @@ ctl 侧可记「无 ctl 变更」）。发布前记版本条目（含日期）�
 `git tag <版本>` 并推送，GitHub 的 compare 链接与 Releases 页都靠 tag。
 
 **发布后收尾（消费仓换轨，SOP）**：各插件仓把 devDependencies 的
-`link:../create-dsh-plugin/packages/dsh-ctl` 换成 `^0.6.0`，`pnpm install`；存量仓再跑
-一次 rearrange（老布局收口）。在换轨前， rearrange 会写出 404 的版本号，勿跑。
+`link:../create-dsh-plugin/packages/dsh-ctl` 换成 `^0.7.0`，`pnpm install`；存量仓再跑
+一次 rearrange（老布局收口）。**跨 0.x minor 升级要手改范围**：caret 不跨 minor，
+`^0.6.0` 不会解析到 0.7.0，`pnpm update` 无效。在换轨前，rearrange 会写出 404 的版本号，勿跑。
 
 发布后：`npx @dreamariner/create-dsh-plugin`。
