@@ -15,6 +15,11 @@
   `pnpm install` 同样改 execa，Windows 上不再 ENOENT
 - **重排（rearrange）路径分隔符**：用户内容收集 / 搬运 / 清理按 `/` 归一。Windows 上
   「形态推断失败 → 旧代码不清理、`.template` 找错位置」的 5 处失败修复
+- **client 段构建关 sourcemap（模板层系统性缺陷收口）**：client / full 两形态的 client
+  构建模板原写 `sourcemap: true`，而生成物 files 白名单收 lib 整目录，client.js.map 的
+  sourcesContent 会把 src 与内联依赖全文打进 npm 包，等于发布包自带源码（2026-11-27
+  实测数 MB）。模板改 `sourcemap: false` 并加渲染断言；已生成的仓由各自的 bundle-shape
+  守卫补齐（notify / image-design / minimax 既有，ledger / pilot / 内部聚合仓 memory 本波补）
 - **依赖与版本门槛**：「零依赖」红线撤回（0.6.0 误写）；运行期依赖 =
   `execa` + `js-yaml`；node 下限 `>=20` → `>=24.9`（对齐 DSH 宿主）
 - **文档**：README / SKILL / dsh-ctl README 的平台支持表与依赖纪律同步；SKILL 的
@@ -374,6 +379,7 @@
 - 根 tsconfig 收编全部插件包 tests（测试也进类型检查）
 - 生成物 manifest 的 exports 补展示元数据导出面（`./locale/*.json` 与 `./icon`）
 
+[0.7.0]: https://github.com/dreamariner/create-dsh-plugin/compare/0.6.0...0.7.0
 [0.6.0]: https://github.com/dreamariner/create-dsh-plugin/compare/0.5.0...0.6.0
 [0.5.0]: https://github.com/dreamariner/create-dsh-plugin/compare/0.3.2...0.5.0
 [0.4.2]: https://github.com/dreamariner/create-dsh-plugin/compare/7282b5e...e2c3a19
