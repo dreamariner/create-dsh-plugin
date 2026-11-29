@@ -629,4 +629,25 @@ describe('dsh-ctl 工具面（profile-add / dev-hmr / sync-pack-docs / manifest-
     expect(deps.onlyImport).toEqual(['cordis', 'zod'])
     expect(md.runtimeAllowed(manifest, 'client', ['react'])).toEqual(['cordis', 'zod', 'react'])
   })
+
+  it('runTool 透传 detached：持久化子进程成为独立进程组组长（0.7.1 回归护栏）', async () => {
+    // 0.7.0 的 runTool 解构丢了 detached → execa 非 detached 启动 + cleanup 默认 true →
+    // start 后台路径里 ctl（父）退出时 signal-exit 钩子把刚就绪的 DSH 实例一并杀掉
+    // （实测「就绪 + 探针通过」后数秒即死，反复复现）。detached 一经透传，execa 的
+    // cleanupOnExit 自动跳过（其源码 !cleanup || detached 即返回）。断言透传的 OS 级
+    // 效果：detached 子进程经 setsid 成为独立进程组组长（pgid === pid）；丢失透传时
+    // 子进程留在父进程组（pgid === 父进程组）。Windows 无 ps/pgid，跳过该断言。
+    const { runTool } = await import('../run-tool.mjs')
+    const child = runTool(process.execPath, ['-e', 'setTimeout(() => {}, 1500)'], { detached: true, stdio: ['ignore', 'ignore', 'ignore'] })
+    child.nodeChildProcess.unref()
+    const pid = String(child.nodeChildProcess.pid)
+    let pgid = ''
+    for (let i = 0; i < 10; i++) {
+      pgid = spawnSync('ps', ['-o', 'pgid=', '-p', pid], { encoding: 'utf8' }).stdout?.trim() ?? ''
+      if (pgid !== '') break
+      await new Promise((r) => setTimeout(r, 100))
+    }
+    expect(pgid, 'detached 子进程应成为独立进程组组长（pgid === pid）').toBe(pid)
+    try { process.kill(Number(pid), 'SIGKILL') } catch { /* 已退出 */ }
+  })
 })

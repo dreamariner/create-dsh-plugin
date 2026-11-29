@@ -44,13 +44,18 @@ export function runToolSync(command, args, { cwd, stdio = 'inherit', env } = {})
  * @param {string} [options.localDir] 把该目录（及祖先）的 node_modules/.bin 前置进 PATH
  * @param {boolean} [options.killDescendants] 杀进程时连同进程树一起（Windows 用 taskkill）
  */
-export function runTool(command, args, { cwd, stdio = 'inherit', localDir, env, killDescendants = false } = {}) {
+export function runTool(command, args, { cwd, stdio = 'inherit', localDir, env, killDescendants = false, detached } = {}) {
   return execa(command, args, {
     cwd,
     stdio,
     localDir,
     env,
     killDescendants,
+    detached,
+    // detached 必须透传：start 后台路径的持久化实例靠它脱离 ctl 的生命周期。丢了它
+    // 有双重后果——子进程留在 ctl 的会话里，且 execa 的 cleanup 默认 true（signal-exit
+    // 钩子）会在 ctl 退出时把实例一并杀掉（0.7.0 实测：实例「就绪 + 探针通过」后随
+    // ctl 退出被杀，反复复现）。detached 一旦透传，execa 的 cleanupOnExit 自动跳过。
     reject: false,
     windowsHide: true,
   })

@@ -3,6 +3,15 @@
 本包所有显著变更记录于此。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)；
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)（0.x 阶段 minor 允许破坏性变更）。
 
+## [0.7.1] - 2026-11-29
+
+### 修复
+
+- **runTool 透传 detached（0.7.0 回归）**：解构丢参使 start 后台路径以非 detached 启动
+  DSH，execa cleanup（默认 true）在 ctl 退出时把实例一并杀掉，「就绪即死」。透传后
+  execa 的 cleanupOnExit 对 detached 子进程自动跳过。新增行为护栏：detached 子进程
+  经 setsid 成为独立进程组长（pgid === pid），撤掉透传测试即红。
+
 ## [0.7.0] - 2026-11-28
 
 ### 修复：Windows 上实例管理与工具面全线不可用

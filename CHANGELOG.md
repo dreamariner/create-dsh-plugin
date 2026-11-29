@@ -3,6 +3,18 @@
 本仓所有显著变更记录于此。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)；
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)（0.x 阶段 minor 允许破坏性变更）。
 
+## [0.7.1] - 2026-11-29
+
+### 修复
+
+- **start 后台路径「就绪即死」（0.7.0 回归，实机反复复现）**：`run-tool.mjs` 的
+  `runTool()` 解构只转发固定选项集，把 start 传的 `detached: true` 丢了。DSH 以非
+  detached 启动后，execa 的 `cleanup` 默认 true（signal-exit 钩子）在 ctl 进程退出时
+  把刚就绪的实例一并杀掉，实测「✓ 就绪 + ✓ 装载探针通过」后数秒即死，stop / restart
+  全线不可用。修复 = 转发 detached（透传后 execa 的 cleanupOnExit 自动跳过）；
+  新增回归护栏测试，断言 detached 子进程经 setsid 成为独立进程组组长（pgid === pid），
+  撤掉透传该测试即红。
+
 ## [0.7.0] - 2026-11-28
 
 ### 修复：真正跨平台（macOS + Windows）
@@ -379,6 +391,7 @@
 - 根 tsconfig 收编全部插件包 tests（测试也进类型检查）
 - 生成物 manifest 的 exports 补展示元数据导出面（`./locale/*.json` 与 `./icon`）
 
+[0.7.1]: https://github.com/dreamariner/create-dsh-plugin/compare/0.7.0...0.7.1
 [0.7.0]: https://github.com/dreamariner/create-dsh-plugin/compare/0.6.0...0.7.0
 [0.6.0]: https://github.com/dreamariner/create-dsh-plugin/compare/0.5.0...0.6.0
 [0.5.0]: https://github.com/dreamariner/create-dsh-plugin/compare/0.3.2...0.5.0
