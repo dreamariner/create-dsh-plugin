@@ -99,7 +99,7 @@ workspace 布局不是 full 的权宜：typert 生成器结构性要求被分析
   「不 require Harness Client 包」等硬规则）
 - `dreamariner/dsh-web-search-minimax`：已验证 npm 可发布的完整 host 先例
 - 双端插件的构建与护栏形态：同代 DSH 外部插件仓的实战沉淀
-- DSH 版本锚：`0.2.2-rc.5`（`src/manifest.ts` 的 `DSH_VERSION`）
+- DSH 版本锚：`0.3.0-rc.1`（`src/manifest.ts` 的 `DSH_VERSION`）
 
 ## 脚本副本边界（工具面全部包化）
 
@@ -128,8 +128,8 @@ workspace 布局不是 full 的权宜：typert 生成器结构性要求被分析
 
 ⚠️ **发布前不要对子仓跑重排**：模板现在写入 `^DSH_CTL_VERSION`（未发布的版本号），
 install 会 404。npm 发布后，子仓升级 SOP = 重排（刷新全部 config/doc face）+
-把 devDependency 范围改成 `^0.7.1` 再 `pnpm install`（只在 0.x minor 边界才需要手改：
-caret 跨 patch 自动解析，`^0.7.0` → 0.7.1 直接 `pnpm update` 即可）。
+把 devDependency 范围改成 `^0.7.2` 再 `pnpm install`（只在 0.x minor 边界才需要手改：
+caret 跨 patch 自动解析，`^0.7.0` → 0.7.2 直接 `pnpm update` 即可）。
 
 ## 发布
 
@@ -140,7 +140,7 @@ pnpm --filter @dreamariner/dsh-ctl publish && pnpm publish
 ```
 
 **顺序必须 ctl 先行**：脚手架渲染的生成仓 devDependencies 写 `^<锁步版本>`（当前
-`^0.7.1`），消费者 `pnpm install` 时会从 npm 解析 dsh-ctl，ctl 没上线就是 404。**两包各发
+`^0.7.2`），消费者 `pnpm install` 时会从 npm 解析 dsh-ctl，ctl 没上线就是 404。**两包各发
 一次**（npm 没有原子多包发布，2FA 各提示一次，可 `--otp=<码>` 显式带），`&&` 保证顺序，
 ctl 先上线后任何人 install 都解析得到。bin 写裸相对路径（npm 规范口径）：npm 11 的发布
 归一化会剥掉 `./` 前缀，目录态直发甚至会整条摘除 bin。
@@ -154,7 +154,7 @@ ctl 侧可记「无 ctl 变更」）。发布前记版本条目（含日期）�
 `git tag <版本>` 并推送，GitHub 的 compare 链接与 Releases 页都靠 tag。
 
 **发布后收尾（消费仓换轨，SOP）**：各插件仓把 devDependencies 的
-`link:../create-dsh-plugin/packages/dsh-ctl` 换成 `^0.7.1`，`pnpm install`；存量仓再跑
+`link:../create-dsh-plugin/packages/dsh-ctl` 换成 `^0.7.2`，`pnpm install`；存量仓再跑
 一次 rearrange（老布局收口）。**只在跨 0.x minor 升级时手改范围**：caret 不跨 minor
 （如 `^0.6.0` 解析不到 0.7.x）；同 minor 内 patch 升级（0.7.0 → 0.7.1）直接
 `pnpm update @dreamariner/dsh-ctl` 即可。在换轨前，rearrange 会写出 404 的版本号，勿跑。

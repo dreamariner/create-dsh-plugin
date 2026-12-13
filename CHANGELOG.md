@@ -3,6 +3,28 @@
 本仓所有显著变更记录于此。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)；
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)（0.x 阶段 minor 允许破坏性变更）。
 
+## [0.7.2] - 2026-12-13
+
+### 变更
+
+- DSH 版本锚 `0.2.2-rc.5` → `0.3.0-rc.1`（`src/manifest.ts` 的 `DSH_VERSION`）：生成物
+  peer 范围、`engines.dsh`、typert 生成器 / 协议包 dev 精确钉随动；上界 `<0.3.0-0` →
+  `<0.4.0-0`。0.3.0 的宿主按 `engines.dsh` 整包拒载，锚停在 rc.5 的存量插件在 0.3.0
+  宿主下不装载（宿主日志 `dsh: skipping profile bundle`），各插件仓同步锚即可恢复
+- 宿主共享依赖随动：schemastery 3.19.0 → 3.20.0（peer `>=3.20.0 <4.0.0-0`）、
+  `@deepseek-ai/cordis` 4.1.0 → 4.2.0（0.3.0-rc.1 的 vendor 实况）
+- client 形态的 react devDeps `^18.2.0` → `^19.3.1`、`@types/react` `^18.2.0` → `~19.3.2`：
+  0.3.0 的 ui-react 行供给 React 19。React 19 类型没有全局 `JSX` 命名空间，组件返回
+  类型要写 `React.JSX.Element`（模板本身只用 `ReactNode`，无需改）
+- node 门槛 `>=24.9` → `^24.22.3 || >=26.13.1`（对齐 DSH 官方 `engines.node`，Node 25
+  不在范围）；README / SKILL / 生成项目模板的文案一并更新
+- dsh-ctl 0.7.2（锁步），见 [packages/dsh-ctl/CHANGELOG.md](packages/dsh-ctl/CHANGELOG.md)
+
+### 新增
+
+- 渲染自测新增 `engines.dsh` 断言（下界 = 锚，上界挡住下一版的全部预发布）与
+  `@types/react` 断言
+
 ## [0.7.1] - 2026-11-30
 
 ### 修复
@@ -391,6 +413,7 @@
 - 根 tsconfig 收编全部插件包 tests（测试也进类型检查）
 - 生成物 manifest 的 exports 补展示元数据导出面（`./locale/*.json` 与 `./icon`）
 
+[0.7.2]: https://github.com/dreamariner/create-dsh-plugin/compare/0.7.1...0.7.2
 [0.7.1]: https://github.com/dreamariner/create-dsh-plugin/compare/0.7.0...0.7.1
 [0.7.0]: https://github.com/dreamariner/create-dsh-plugin/compare/0.6.0...0.7.0
 [0.6.0]: https://github.com/dreamariner/create-dsh-plugin/compare/0.5.0...0.6.0

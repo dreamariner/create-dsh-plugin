@@ -39,7 +39,7 @@ pnpm add -D @dreamariner/dsh-ctl
   cmd.exe 包装。新增运行期依赖要过 CHANGELOG 评审，不做「顺手引一个」。
 - **外部契约不变更**：状态文件 `~/.dsh/dsh-instance.json`、托管重启日志
   `~/.dsh/logs/dsh-ctl-restart.log`、退出码（0/1/3/4/5）、`DSH_*` 环境变量面
-- node ≥ 24.9（对齐 DSH 宿主；execa 10 要求 ≥ 22）
+- node `^24.22.3 || >=26.13.1`（对齐 DSH 宿主；execa 10 要求 ≥ 22）
 
 | 平台 | 实例管理（start / restart / stop / status / probe） | 工具面（profile-add / dev / dev-hmr / sync-pack-docs） |
 |---|---|---|

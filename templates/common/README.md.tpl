@@ -57,14 +57,15 @@ pnpm dsh:probe      # 连实例验证本插件装载且 active
 `DSH_HOME` / `DSH_PROFILE` / `DSH_LOG` / `DSH_DESKTOP_APP` / `DSH_DESKTOP_FORM`（=dev 需
 `DSH_CHECKOUT`）。
 
-⚠ 这组命令走主进程 inspector 通道（全局 `WebSocket`）：node ≥ 22 才有，本仓 engines 钉
-24.9（与 DSH 宿主一致）不会碰到。macOS 与 Windows 都支持；Linux 没有 DSH Desktop 发行版，
+⚠ 这组命令走主进程 inspector 通道（全局 `WebSocket`）：node ≥ 22 才有，本仓要求 node
+`^24.22.3 || >=26.13.1`（与 DSH 宿主一致）不会碰到。macOS 与 Windows 都支持；Linux 没有 DSH Desktop 发行版，
 实例管理会显式报错（工具面 profile-add / dev 不受影响）。
 
 ## 开发
 
-> node ≥ **24.9**（与 DSH 宿主对齐：DSH 官方 `engines.node: >=24.9.0`，自 0.2.1-rc.2 起
-> 不再支持 Node 22；本仓工具链自身只要 ≥ 22.18，被 24.9 盖住）。
+> node **`^24.22.3 || >=26.13.1`**（与 DSH 宿主对齐：DSH 官方 `engines.node: ^24.22.3 || >=26.13.1`，
+> 24.x 要 24.22.3 及以上，26.x 要 26.13.1 及以上，Node 25 不在范围；本仓工具链自身只要 ≥ 22.18，
+> 被下限盖住）。
 
 ```sh
 pnpm install

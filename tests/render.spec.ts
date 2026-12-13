@@ -150,7 +150,7 @@ describe('模板矩阵（布局按形态走）', () => {
           expect(readme).not.toContain('allowBuilds')
           if (type === 'host') {
             expect(manifest.peerDependencies['@deepseek-ai/schemastery']).toBeTypeOf('string')
-            expect(manifest.devDependencies['@deepseek-ai/cordis']).toBe('4.1.0')
+            expect(manifest.devDependencies['@deepseek-ai/cordis']).toBe('4.2.0')
             expect(manifest.devDependencies['react']).toBeUndefined()
             expect(manifest.exports['./client']).toBeUndefined()
             expect(manifest.dsh.client).toBeUndefined()
@@ -200,9 +200,11 @@ describe('模板矩阵（布局按形态走）', () => {
           expect(plugin.dsh.bundle.patch).toBe('./cordis.patch.yml')
           expect(plugin.exports['./locale/*.json']).toBe('./locale/*.json')
           expect(plugin.exports['./icon']).toBe('./icon.svg')
-          expect(plugin.peerDependencies['@deepseek-ai/dsh-typert-protocol']).toBe('>=0.2.2-rc.5 <0.3.0-0')
-          expect(plugin.devDependencies['@deepseek-ai/dsh-typert-protocol']).toBe('0.2.2-rc.5')
-          expect(plugin.devDependencies['@deepseek-ai/dsh-typert-generator']).toBe('0.2.2-rc.5')
+          expect(plugin.peerDependencies['@deepseek-ai/dsh-typert-protocol']).toBe('>=0.3.0-rc.1 <0.4.0-0')
+          expect(plugin.devDependencies['@deepseek-ai/dsh-typert-protocol']).toBe('0.3.0-rc.1')
+          expect(plugin.devDependencies['@deepseek-ai/dsh-typert-generator']).toBe('0.3.0-rc.1')
+          // engines.dsh 是宿主装载门（0.3.0 起按它整包拒载）：下界 = 锚，上界挡住下一版的全部预发布
+          expect(plugin.engines.dsh).toBe('>=0.3.0-rc.1 <0.4.0-0')
           expect(plugin.devDependencies['@dreamariner/dsh-ctl']).toBe(`^${DSH_CTL_VERSION}`) // 工具面（prepare 的 dsh-sync-pack-docs）
           expect((plugin.exports['./typert'] as { default: string }).default).toBe('./lib/typert.host.js')
           expect((plugin.exports['./remote'] as { default: string }).default).toBe('./lib/typert.remote-client.js')
@@ -231,13 +233,15 @@ describe('模板矩阵（布局按形态走）', () => {
   it('插件 manifest 的 devDeps 按类型精确变化（host 有 schemastery+cordis，client 有 react）', () => {
     const host = buildPackageManifest({ packageName: 'a', pluginId: 'a', description: 'a', type: 'host' }) as { devDependencies: Record<string, string> }
     const client = buildPackageManifest({ packageName: 'b', pluginId: 'b', description: 'b', type: 'client' }) as { devDependencies: Record<string, string> }
-    expect(host.devDependencies['@deepseek-ai/schemastery']).toBe('3.19.0')
-    expect(host.devDependencies['@deepseek-ai/cordis']).toBe('4.1.0')
+    expect(host.devDependencies['@deepseek-ai/schemastery']).toBe('3.20.0')
+    expect(host.devDependencies['@deepseek-ai/cordis']).toBe('4.2.0')
     expect(client.devDependencies['@deepseek-ai/schemastery']).toBeUndefined()
-    expect(client.devDependencies['react']).toBe('^18.2.0')
+    // React 19（DSH 0.3.0-rc.1 的 ui-react 行供给）；类型钉 ~19.3.2（无全局 JSX 命名空间）
+    expect(client.devDependencies['react']).toBe('^19.3.1')
+    expect(client.devDependencies['@types/react']).toBe('~19.3.2')
     const full = buildManifests({ packageName: 'c', pluginId: 'c', description: 'c', type: 'full' })
     expect(full.root.name).toBe('c-workspace')
-    expect((full.plugin!.devDependencies as Record<string, string>)['@deepseek-ai/dsh-typert-generator']).toBe('0.2.2-rc.5')
+    expect((full.plugin!.devDependencies as Record<string, string>)['@deepseek-ai/dsh-typert-generator']).toBe('0.3.0-rc.1')
   })
 
   it('substitutions 布局感知（__PLUGIN_REL__；工具面占位符已随包化退役）', () => {
@@ -540,7 +544,8 @@ describe('dsh-ctl 包版本锚（0.6.0 包化，锁步版本）', () => {
     // 0.6.0 误写的「零依赖」红线已撤回（0.7.0）：运行期只允许这两个，新增要走 CHANGELOG
     expect(Object.keys(pkg.dependencies ?? {}).sort(), '运行期依赖白名单：execa（跨平台启动）+ js-yaml（patch 解析）')
       .toEqual(['execa', 'js-yaml'])
-    expect(pkg.engines?.node, 'node 下限对齐 DSH 宿主（execa 10 自身要 ≥22）').toBe('>=24.9')
+    // 对齐 DSH 宿主 engines.node（0.3.0-rc.1 起 ^24.22.3 || >=26.13.1；execa 10 自身只要 ≥22）
+    expect(pkg.engines?.node, 'node 门槛对齐 DSH 宿主（execa 10 自身要 ≥22）').toBe('^24.22.3 || >=26.13.1')
     expect(pkg.files, '平台层与启动层必须进发布面').toEqual(expect.arrayContaining(['platform.mjs', 'run-tool.mjs']))
     expect(pkg.bin, '工具面已并入 dsh-ctl 子命令（独立 bin 退役，实现文件仍在 files 里）').toEqual({
       'dsh-ctl': 'cli.mjs',

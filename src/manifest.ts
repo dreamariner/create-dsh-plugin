@@ -9,24 +9,24 @@
 
 import type { PluginType } from './types.ts'
 
-/** DSH 版本锚：与官方打包版 0.2.2-rc.5 对齐（升级时改这里 + tsconfig/模板注释里的版本）。 */
-export const DSH_VERSION = '0.2.2-rc.5'
+/** DSH 版本锚：与官方打包版 0.3.0-rc.1 对齐（升级时改这里 + tsconfig/模板注释里的版本）。 */
+export const DSH_VERSION = '0.3.0-rc.1'
 
 /** DSH 实例管理标准面（@dreamariner/dsh-ctl）的版本锚：生成仓 devDependency 钉
  *  `^该版本`。0.6.0 起 dsh-ctl 包化为本仓 packages/dsh-ctl 成员，不再发模板副本。
  *  **锁步版本**：ctl 与脚手架永远同号（内容耦合高，分开编号只制造漂移认知），发布 =
  *  三处一起改：根 package.json、这里、packages/dsh-ctl/package.json
  *  （tests/render.spec.ts 有三者一致的机械校验）。 */
-export const DSH_CTL_VERSION = '0.7.1'
+export const DSH_CTL_VERSION = '0.7.2'
 
 /** schemastery（配置校验）的宿主共享版本：peer 范围 + dev 精确钉（不变式 I1）。
- *  数值 = DSH 0.2.2-rc.5 的 vendor 实况（deepseek-harness/vendor/schemastery 3.19.0），
+ *  数值 = DSH 0.3.0-rc.1 的 vendor 实况（deepseek-harness/vendor/schemastery 3.20.0），
  *  与同代外部插件仓的实钉一致。 */
-const SCHEMASTERY = { peer: '>=3.19.0 <4.0.0-0', dev: '3.19.0' } as const
+const SCHEMASTERY = { peer: '>=3.20.0 <4.0.0-0', dev: '3.20.0' } as const
 
 /** @deepseek-ai/cordis（Context 类型来源）：dev 精确钉（类型源）。
- *  数值 = DSH 0.2.2-rc.5 的 vendor 实况（deepseek-harness/vendor/cordis 4.1.0）。 */
-const CORDIS_DEV = '4.1.0'
+ *  数值 = DSH 0.3.0-rc.1 的 vendor 实况（deepseek-harness/vendor/cordis 4.2.0）。 */
+const CORDIS_DEV = '4.2.0'
 
 export interface ManifestInput {
   packageName: string
@@ -162,7 +162,7 @@ export function buildPackageManifest(input: ManifestInput): Record<string, unkno
   const peerDependencies: Record<string, string> | undefined = hasHost
     ? {
         '@deepseek-ai/schemastery': SCHEMASTERY.peer,
-        ...(hasTypert ? { '@deepseek-ai/dsh-typert-protocol': `>=${DSH_VERSION} <0.3.0-0` } : {}),
+        ...(hasTypert ? { '@deepseek-ai/dsh-typert-protocol': `>=${DSH_VERSION} <0.4.0-0` } : {}),
       }
     : undefined
 
@@ -189,9 +189,11 @@ export function buildPackageManifest(input: ManifestInput): Record<string, unkno
     devDependencies['@deepseek-ai/dsh-typert-protocol'] = DSH_VERSION
   }
   if (hasClient) {
-    // react 从宿主浏览器模块表供给（构建外置）；本体与类型只服务本地 typecheck
-    devDependencies['react'] = '^18.2.0'
-    devDependencies['@types/react'] = '^18.2.0'
+    // react 从宿主浏览器模块表供给（构建外置）；本体与类型只服务本地 typecheck。
+    // 数值对齐 DSH 0.3.0-rc.1（ui-react 包 react ^19.3.1、仓根 @types/react ~19.3.2）；
+    // React 19 类型没有全局 JSX 命名空间，组件返回类型写 React.JSX.Element。
+    devDependencies['react'] = '^19.3.1'
+    devDependencies['@types/react'] = '~19.3.2'
   }
 
   // 插件包不带 scripts/ 目录：hmr（项目级一仓一份）、依赖策略、文档同步都住根
@@ -264,7 +266,7 @@ export function buildPackageManifest(input: ManifestInput): Record<string, unkno
     ...(input.homepage !== undefined ? { homepage: input.homepage } : {}),
     ...(repository !== undefined ? { repository } : {}),
     publishConfig: { access: 'public' },
-    engines: { dsh: `>=${DSH_VERSION} <0.3.0-0` },
+    engines: { dsh: `>=${DSH_VERSION} <0.4.0-0` },
     dsh,
     ...(peerDependencies !== undefined ? { peerDependencies } : {}),
     ...(dependencies !== undefined ? { dependencies } : {}),

@@ -38,7 +38,7 @@
 //
 //   **依赖纪律**（0.7.0 起；0.6.0 误写的「零依赖」红线已撤回）：运行期依赖只允许
 //   execa（跨平台启动外部工具，见 run-tool.mjs）与 js-yaml（bundle patch / home
-//   patch 解析）；Node ≥ 24.9（对齐 DSH 宿主；execa 10 自身要求 ≥22）。
+//   patch 解析）；Node ^24.22.3 || >=26.13.1（对齐 DSH 宿主；execa 10 自身要求 ≥22）。
 //
 //   **平台支持（0.7.0 起）**：macOS 与 Windows 一等公民，平台差异全部收口在
 //   platform.mjs（应用默认路径 / 版本来源 / 进程表 / 杀进程树）。Linux 没有 DSH
