@@ -3,6 +3,20 @@
 本仓所有显著变更记录于此。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)；
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)（0.x 阶段 minor 允许破坏性变更）。
 
+## [0.7.3] - 2026-12-20
+
+### 变更
+
+- DSH 版本锚 `0.3.0-rc.1` → `0.3.0-rc.4`（`src/manifest.ts` 的 `DSH_VERSION`）：生成物
+  peer 范围、`engines.dsh`、typert 生成器 / 协议包 dev 精确钉随动，上界 `<0.4.0-0` 不变。
+  下界 = 锚是既有规则，所以新生成的插件在 rc.1 到 rc.3 的宿主上不装载；存量插件仓的
+  peer 范围与 `engines.dsh` 不受本包影响
+- 宿主共享依赖随动：schemastery 3.20.0 → 3.20.1（peer `>=3.20.0 <4.0.0-0` 不变）、
+  `@deepseek-ai/cordis` 4.2.0 → 4.2.1（0.3.0-rc.4 的 vendor 实况）
+- rc.1 → rc.4 上游的协议源与 ui-primitives / ui-theme 零变化，模板本身无代码改动；
+  Node 门槛（`^24.22.3 || >=26.13.1`）与 react 钉值（`^19.3.1` / `~19.3.2`）不变
+- dsh-ctl 0.7.3（锁步），见 [packages/dsh-ctl/CHANGELOG.md](packages/dsh-ctl/CHANGELOG.md)
+
 ## [0.7.2] - 2026-12-13
 
 ### 变更

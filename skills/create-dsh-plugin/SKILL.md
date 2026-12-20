@@ -87,7 +87,7 @@ pnpm profile:add --npm     # 发布后：从 npm 装
 
 - **gitignore 锚定**：`lib/` 规则必须是 `/lib/`（单包）或 `packages/*/lib/`（workspace）。裸 `lib/` 会任意深度匹配、`git add` 时静默跳过 `scripts/lib/manifest-deps.mjs`，clone 出来的仓 build 必挂。**0.1.0 版脚手架生成的仓是裸 `lib/`，手动锚定一次**（0.1.1 起已修）
 - **发布面无 src**：`files` 与 `exports` 不带源码是收口后的口径（0.1.0 生成的仓带 src，升级后手动收一次）
-- **DSH 版本锚 `0.3.0-rc.1`**：peer 范围与 engines 锚在此，升级 DSH 时同步；宿主按 `engines.dsh` 整包拒载，锚不跟上插件就不装载
+- **DSH 版本锚 `0.3.0-rc.4`**：peer 范围与 engines 锚在此，升级 DSH 时同步；宿主按 `engines.dsh` 整包拒载，锚不跟上插件就不装载
 - **typert 纪律（full）**：face 方法只声明在 `src/remote.ts`；协议包 devDep 必须裸精确版本（放宽会让 vendor 副本成为合法候选）；zod 必须留在 dependencies（生成产物 import 它）；client 半边勿把协议包加进 `EXTERNALS`（内联是唯一可行形态，依据见生成项目 `tsdown.client.config.ts` 注释；2026-11-18 修正，0.5.0 之前模板 README 的「加进 EXTERNALS」指引是错的）
 - **构建顺序（full，0.5.0 起；0.6.0 起三段）**：build 按序跑（`tsdown --config tsdown.host.config.ts && tsdown --config tsdown.client.config.ts && tsc -p tsconfig.types.json`）：client 产物要内联 host 段当轮生成的 wire 契约，并行跑 = 内联上一轮旧契约；末段 tsc 发射 `lib/types/**`（`./types` 子路径的 d.ts，typert.remote-client 契约从这里 import 边界类型）；`tsdown.config.ts` 只给 `pnpm dev` 用（dev 编排 = `dsh-ctl dev`：watch lanes + types + 删源清陈旧产物）。0.5.0 之前生成的仓是单配置并行（0.4.x 未发布到 npm，形态同 0.3.2 及更早），按此拆分
 - **跨平台**：macOS 与 Windows 都支持（实例管理 / 工具面全量）。Linux 只有工具面

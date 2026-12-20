@@ -97,7 +97,7 @@ pnpm dsh:probe      # 连实例验证本插件装载且 active（pluginInventory
 
 - **lib 不入库**：构建产物不进 git。gitignore 已按布局锚定（single = `/lib/`，workspace = `packages/*/lib/`）；勿改回裸 `lib/`，任意深度匹配会误伤用户自己的嵌套 lib/ 目录。
 - **发布面不含 src**：`files` 白名单与 `exports` 都不带源码；`./src/*` 是官方 client 包的 monorepo 内约定，独立发行插件无人消费。
-- **DSH 版本锚 `0.3.0-rc.1`**：peerDependencies 范围与 `engines.dsh` 都锚在此，升级时同步 `package.json` 与注释；宿主按 `engines.dsh` 整包拒载，锚不跟上插件就不装载。
+- **DSH 版本锚 `0.3.0-rc.4`**：peerDependencies 范围与 `engines.dsh` 都锚在此，升级时同步 `package.json` 与注释；宿主按 `engines.dsh` 整包拒载，锚不跟上插件就不装载。
 - **依赖决策表**：peer = 外置（宿主供给同一实例，运行期共享）；dependencies = 内联自带；devDependencies = 只许 `import type`。唯一事实源是 `package.json`（`@dreamariner/dsh-ctl/manifest-deps` 派生 tsdown 三件套），源码导入纪律由 `tests/import-guard.spec.ts` 机械执行。
 <!--#if host|full-->
 - **schemastery 双声明**：peer（与宿主共享实例）+ dev（精确钉本仓 typecheck），缺一会装出两份实例。
