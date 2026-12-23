@@ -3,9 +3,11 @@
 本仓所有显著变更记录于此。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)；
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)（0.x 阶段 minor 允许破坏性变更）。
 
+## [Unreleased]
+
 ## [0.7.3] - 2026-12-20
 
-### 变更
+### Changed
 
 - DSH 版本锚 `0.3.0-rc.1` → `0.3.0-rc.4`（`src/manifest.ts` 的 `DSH_VERSION`）：生成物
   peer 范围、`engines.dsh`、typert 生成器 / 协议包 dev 精确钉随动，上界 `<0.4.0-0` 不变。
@@ -19,7 +21,7 @@
 
 ## [0.7.2] - 2026-12-13
 
-### 变更
+### Changed
 
 - DSH 版本锚 `0.2.2-rc.5` → `0.3.0-rc.1`（`src/manifest.ts` 的 `DSH_VERSION`）：生成物
   peer 范围、`engines.dsh`、typert 生成器 / 协议包 dev 精确钉随动；上界 `<0.3.0-0` →
@@ -34,14 +36,14 @@
   不在范围）；README / SKILL / 生成项目模板的文案一并更新
 - dsh-ctl 0.7.2（锁步），见 [packages/dsh-ctl/CHANGELOG.md](packages/dsh-ctl/CHANGELOG.md)
 
-### 新增
+### Added
 
 - 渲染自测新增 `engines.dsh` 断言（下界 = 锚，上界挡住下一版的全部预发布）与
   `@types/react` 断言
 
 ## [0.7.1] - 2026-11-30
 
-### 修复
+### Fixed
 
 - **start 后台路径「就绪即死」（0.7.0 回归，实机反复复现）**：`run-tool.mjs` 的
   `runTool()` 解构只转发固定选项集，把 start 传的 `detached: true` 丢了。DSH 以非
@@ -53,7 +55,7 @@
 
 ## [0.7.0] - 2026-11-28
 
-### 修复：真正跨平台（macOS + Windows）
+### Fixed：真正跨平台（macOS + Windows）
 
 - **dsh-ctl 0.7.0（锁步）**：Windows 上实例管理与工具面全线不可用的根因修复。外部工具
   启动统一走 execa（`pnpm.cmd` 不能直接 spawn）；应用路径 / 版本门 / 进程表 / 杀进程树
@@ -78,7 +80,7 @@
 
 ## [0.6.0] - 2026-11-22
 
-### 新增
+### Added
 
 - **restart 流程重设计（五步）**：在飞回合守卫 → 优雅停止 → 新鲜度构建 → 启动 →
   就绪装载探针。守卫升级为「问运行时」：优先实例 Web API `session/list` 的 `running`
@@ -153,7 +155,7 @@
 - 本仓 workspace 化：根包不变，新增 `pnpm-workspace.yaml`（packages/*）与
   packages/dsh-ctl（含自己的 CHANGELOG / README / 测试套件，原各仓副本的护栏用例迁入）
 
-### 变更
+### Changed
 
 - 生成仓的 `pnpm dsh:*` 命令名与语义全部不变，仅底层从「本地脚本」换成「bin 调用」；
   模板文档（AGENTS.md.tpl / README.tpl）的实例管理段落口径同步
@@ -165,7 +167,7 @@
 > 本版是自 0.3.2（npm 上最后一个发布版）之后的第一个发布版。0.4.0 / 0.4.1 / 0.4.2
 > 只存在于 git，从未发布到 npm，其内容并入本版。
 
-### 新增
+### Added
 
 - **DSH 实例管理上浮为标准能力**（原 0.4.0）：`dsh-ctl.mjs` 升级为「机制 + 门 + 可测试
   导出面」三合一：isMain 双形态（护栏测试可 import）、仓根 `.env` 自动加载（真实环境变量
@@ -263,7 +265,7 @@
 - **模板注释的破折号清理**：`dsh-ctl.mjs.tpl` 一处历史残留的「——」（zero 知识库行文
   规范禁用），改用冒号衔接
 
-### 变更
+### Changed
 
 - DSH 版本锚 `0.2.2-rc.2` → `0.2.2-rc.5`（`src/manifest.ts` 的 `DSH_VERSION`）：生成物
   peer 范围、`engines.dsh`、typert 生成器 / 协议包 dev 精确钉随动；schemastery 3.19.0 /
@@ -315,7 +317,7 @@
 
 > 此版本未发布到 npm（只存在于 git），其内容随 0.5.0 一起交付。
 
-### 新增
+### Added
 
 - `dsh-ctl.mjs` 实例管理升级为「机制 + 门 + 可测试导出面」三合一（机制借自早期插件仓
   instance-control 的实测经验，随实例控制统一上浮为标准能力）：
@@ -333,7 +335,7 @@
 
 ## [0.3.2] - 2026-11-13
 
-### 变更
+### Changed
 
 - DSH 版本锚 `0.2.2-rc.1` → `0.2.2-rc.2`（`src/manifest.ts` 的 `DSH_VERSION`）：生成物 peer 范围、
   typert-generator / typert-protocol dev 精确钉同步。vendor 数值不变（cordis 4.1.0、schemastery 3.19.0）
@@ -346,7 +348,7 @@
 
 > 此版本未发布到 npm（只存在于 git），其内容随 0.3.2 一起交付。
 
-### 变更
+### Changed
 
 - 依赖锚同步宿主实况：schemastery `3.18.5` → `3.19.0`（peer 范围 `>=3.19.0 <4.0.0-0` + dev 精确钉）、
   cordis dev 精确钉 `4.0.5` → `4.1.0`。依据：DSH `0.2.2-rc.1` 的 vendor 版本
@@ -355,7 +357,7 @@
 
 ## [0.3.0] - 2026-11-08
 
-### 新增
+### Added
 
 - 生成物的插件 manifest 按需写入 `author` / `homepage` / `repository` 三个市场展示字段（官方
   plugin-market-generator 收录时读取且无兜底，缺失则 Discover 卡片留白）。来源链：
@@ -365,14 +367,14 @@
   `homepage` 缺省跟随 `repository`；`author` 缺省取 git config user.name
 - workspace 布局自动带 `repository.directory = packages/<id>`；add 路径恒带
 
-### 修复
+### Fixed
 
 - 发版审计①：`import-guard.spec.ts` 模板的 `isTypeOnlyBinding` 改用 `isNamedImports` /
   `isNamedExports` 守卫窄化（AST 联合形状随 TS 小版本变化，TS 5.9.3 下生成项目 typecheck 红）
 - 发版审计②：`substitutionsOf` 显式接受布局参数（add 追加 host / client 插件时占位符误按 single
   推导：护栏 spec 找错 manifest 与源码目录、host 的 tsdown 断链 `pnpm -r build`）+3 回归测试
 
-### 变更
+### Changed
 
 - DSH 版本锚三处同步 `0.2.1-rc.3` → `0.2.2-rc.1`（README / SKILL / manifest 注释，随 0.2.0 起的实际锚值）
 
@@ -380,7 +382,7 @@
 
 > 此版本未发布到 npm（只存在于 git），其内容随 0.3.0 一起交付。
 
-### 新增
+### Added
 
 - 生成项目自带文档机制：`docs/issues/`（需求单模板与索引）与 `docs/wiki/00-变更日志.md`
 - 生成项目自带 `AGENTS.md`（Agent 进仓入口），按插件形态完整分化；条件块引擎换栈式配对（支持嵌套）
@@ -389,21 +391,21 @@
 - 源码导入纪律护栏：依赖决策表红线接线（`runtimeAllowed` 首个消费者），devDep 断言补 client
   模块表供给豁免
 
-### 变更
+### Changed
 
 - DSH 版本锚跟进 `0.2.2-rc.1`（peer 范围、engines、devDeps 与模板注释随动）
 - 清洗仓内对具体消费项目的引用（公开仓保持通用表述）
 
 ## [0.1.1] - 2026-11-03
 
-### 新增
+### Added
 
 - `--project-name` 参数：项目名与包名解耦（目录名 / 根壳 manifest 名跟项目名）
 - 跨形态重排：`create --dir` 指向非空仓时自动迁移 profile 里的旧 `link:<仓根>` 装法
 - `pnpm profile:add`：一条命令装包 + 登记 bundles 名单 + 自检（link 态装前自动构建，撤 git 直装）
 - typert 面安装态护栏测试（zod 必须留在 dependencies）
 
-### 变更
+### Changed
 
 - 布局按形态分家：host / client 单包（根即插件包），full workspace（结构性要求）
 - 发布面收口：生成的插件 manifest 不再携带 src 源码（`files` 与 `exports` 只含产物）
@@ -411,7 +413,7 @@
 - 文档同步钩子从 `prepublishOnly` 改挂 `prepare`（pack 与 git 安装也触发）
 - 占位图标重设计为通用拼图块（透明底渐变，对齐内置插件风格）
 
-### 修复
+### Fixed
 
 - `.gitignore` 锚定 lib 忽略规则（裸 `lib/` 任意深度匹配，`git add` 静默跳过 `scripts/lib/` 共享模块）
 - `sync-pack-docs` 目的地硬守卫（只许 `packages/` 下，防仓根真源被覆盖）
@@ -419,7 +421,7 @@
 
 ## [0.1.0] - 2026-11-01
 
-### 新增
+### Added
 
 - 首发：DSH 插件脚手架，host / client / full 三形态一键创建（`npx @dreamariner/create-dsh-plugin`）
 - full 形态 typert codegen 全链路：协议声明源 submodule 自动挂载 + 生成器 face 配置 + wire 契约

@@ -11,6 +11,12 @@ npx @dreamariner/create-dsh-plugin @dreamariner/dsh-foo --type full
 npx @dreamariner/create-dsh-plugin @dreamariner/dsh-foo --type full --project-name my-otter-pack
 ```
 
+## 文档导航
+
+- 当前状态与手册：[docs/wiki/index.md](docs/wiki/index.md)
+- 开发与协作规则：[AGENTS.md](AGENTS.md)
+- 需求与迭代跟踪：[docs/issues/AGENTS.md](docs/issues/AGENTS.md)
+
 ## Agent 技能
 
 [skills/create-dsh-plugin/SKILL.md](skills/create-dsh-plugin/SKILL.md)：给 Agent 用的
