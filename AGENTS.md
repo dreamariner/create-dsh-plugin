@@ -19,6 +19,7 @@
 create-dsh-plugin/
 ├── src/            # 脚手架核心与 manifest（DSH_VERSION 版本锚在 src/manifest.ts）
 ├── templates/      # 生成的项目模板
+├── packages/       # workspace 子包（dsh-ctl）
 ├── skills/         # create-dsh-plugin 使用技能（SKILL.md）
 ├── tests/          # vitest 测试
 ├── lib/            # 构建产物（不入库）
